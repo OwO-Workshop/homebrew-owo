@@ -1,0 +1,94 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  spec-drift:
+    uses: OwO-Workshop/.github/.github/workflows/check-owo-spec.yml@main
+
+  audit-tap:
+    name: Tap Security, Style & Audit (Apple Silicon)
+    runs-on: macos-15
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+      HOMEBREW_NO_ENV_HINTS: "1"
+    steps:
+      - name: Checkout homebrew-tap
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run shellcheck on tap scripts
+        run: |
+          set -euo pipefail
+          if command -v shellcheck >/dev/null 2>&1; then
+            shellcheck scripts/*.sh
+          fi
+
+      - name: Run bump-cask.sh TDD unit tests
+        env:
+          OWO_TAP_TEST_TMPDIR: ${{ runner.temp }}
+        run: /bin/bash scripts/test-bump-cask.sh
+
+      - name: Run tap policy, Ruby syntax, and ADR-0002 privacy audit
+        env:
+          OWO_TAP_AUDIT_TMPDIR: ${{ runner.temp }}
+        run: /bin/bash scripts/audit-tap.sh
+
+      - name: Register local checkout as OwO-Workshop/tap and run brew style + brew audit
+        run: |
+          set -euo pipefail
+          TAP_PARENT="$(brew --repository)/Library/Taps/owo-workshop"
+          TAP_LINK="${TAP_PARENT}/homebrew-tap"
+          mkdir -p -- "$TAP_PARENT"
+          rm -rf -- "$TAP_LINK"
+          ln -s -- "$GITHUB_WORKSPACE" "$TAP_LINK"
+          if brew trust --help >/dev/null 2>&1; then
+            brew trust owo-workshop/tap
+          fi
+
+          brew style Formula/*.rb
+          shopt -s nullglob
+          LIVE_CASKS=(Casks/*.rb)
+          if [ "${#LIVE_CASKS[@]}" -gt 0 ]; then
+            brew style "${LIVE_CASKS[@]}"
+          fi
+          brew audit --tap owo-workshop/tap
+
+      - name: Validate rendered Cask templates against brew style
+        run: |
+          set -euo pipefail
+          STAGE_DIR="$(mktemp -d "${RUNNER_TEMP}/cask-style.XXXXXX")"
+          trap 'rm -rf -- "$STAGE_DIR"' EXIT INT TERM
+          mkdir -p -- "${STAGE_DIR}/Casks/templates"
+          cp -- Casks/templates/*.rb.tmpl "${STAGE_DIR}/Casks/templates/"
+          DUMMY_SHA="0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          for tmpl in "${STAGE_DIR}"/Casks/templates/*.rb.tmpl; do
+            token="$(basename -- "$tmpl" .rb.tmpl)"
+            /bin/bash scripts/bump-cask.sh \
+              --tap-dir "$STAGE_DIR" \
+              --cask "$token" \
+              --version "0.1.0" \
+              --sha256 "$DUMMY_SHA" >/dev/null
+          done
+          brew style "${STAGE_DIR}"/Casks/*.rb
+
+      - name: Smoke-install and test owo-harness formula end-to-end
+        run: |
+          set -euo pipefail
+          brew install --formula owo-workshop/tap/owo-harness
+          brew test owo-workshop/tap/owo-harness
+          brew uninstall --formula owo-workshop/tap/owo-harness

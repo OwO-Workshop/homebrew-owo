@@ -1,0 +1,30 @@
+cask "owo-control" do
+  arch arm: "arm64"
+
+  version "__VERSION__"
+  sha256 "__SHA256__"
+
+  url "https://github.com/OwO-Workshop/owo-control/releases/download/v#{version}/OwO-Control-#{version}-#{arch}.dmg"
+  name "OwO Control"
+  desc "Native Apple Silicon control hub for The OwO Line"
+  homepage "https://github.com/OwO-Workshop/owo-control"
+
+  depends_on arch: :arm64
+  depends_on macos: :sequoia
+
+  app "OwO Control.app"
+
+  uninstall quit: "dev.constdecimalserrno.owo-control"
+
+  zap trash: [
+    "~/Library/Application Support/owo-control",
+    "~/Library/Caches/dev.constdecimalserrno.owo-control",
+    "~/Library/Preferences/dev.constdecimalserrno.owo-control.plist",
+    "~/Library/Saved Application State/dev.constdecimalserrno.owo-control.savedState",
+  ]
+
+  caveats <<~EOS
+    OwO Control runs standalone with zero forced transitive installs and zero
+    host network access in its core app bundle.
+  EOS
+end

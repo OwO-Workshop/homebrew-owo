@@ -1,0 +1,38 @@
+cask "owo-speak" do
+  arch arm: "arm64"
+
+  version "__VERSION__"
+  sha256 "__SHA256__"
+
+  url "https://github.com/OwO-Workshop/owo-speak/releases/download/v#{version}/OwO-Speak-#{version}-#{arch}.dmg"
+  name "OwO Speak"
+  desc "Zero-network Apple Silicon dictation and encrypted meeting transcription"
+  homepage "https://github.com/OwO-Workshop/owo-speak"
+
+  depends_on arch: :arm64
+  depends_on macos: :sequoia
+
+  app "OwO Speak.app"
+  binary "#{appdir}/OwO Speak.app/Contents/MacOS/owo-speak"
+
+  uninstall quit: [
+    "dev.constdecimalserrno.owo-speak",
+    "dev.constdecimalserrno.owo-speak.core",
+  ]
+
+  zap trash: [
+    "~/.config/owo/speak",
+    "~/.config/owo/speak.toml",
+    "~/Library/Application Support/owo-speak",
+    "~/Library/Caches/dev.constdecimalserrno.owo-speak",
+    "~/Library/Preferences/dev.constdecimalserrno.owo-speak.plist",
+    "~/Library/Saved Application State/dev.constdecimalserrno.owo-speak.savedState",
+  ]
+
+  caveats <<~EOS
+    OwO Speak runs its core XPC engine under macOS App Sandbox with zero network
+    entitlements and encrypts persisted transcripts with a device-only Keychain
+    key. To crypto-shred encrypted data before uninstalling, delete the OwO Speak
+    Keychain item first or run `owo-speak shred` when available.
+  EOS
+end
