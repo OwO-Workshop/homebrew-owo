@@ -146,12 +146,22 @@ done < <(find "${REPO_ROOT}/Casks" -type f -name '*.rb' | LC_ALL=C sort)
 ok "ruby -c & policy checked ${LIVE_CASK_COUNT} live Cask(s)"
 
 # 4. Validate all staged Casks/templates/*.rb.tmpl via bump-cask.sh --dry-run
+if [ -e "${REPO_ROOT}/Casks/templates/owo-control.rb.tmpl" ] || [ -e "${REPO_ROOT}/Casks/owo-control.rb" ]; then
+  fail "retired owo-control Cask must not exist (now owo ui in Formula/owo.rb)"
+fi
+
 TMPL_COUNT=0
+TMPL_TOKENS=""
 DUMMY_SHA="0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 while IFS= read -r t_file; do
   [ -z "$t_file" ] && continue
   TMPL_COUNT=$((TMPL_COUNT + 1))
   base="$(basename -- "$t_file" .rb.tmpl)"
+  if [ -z "$TMPL_TOKENS" ]; then
+    TMPL_TOKENS="$base"
+  else
+    TMPL_TOKENS="${TMPL_TOKENS} ${base}"
+  fi
   rendered="${AUDIT_WORK}/${base}.rb"
   if ! "${REPO_ROOT}/scripts/bump-cask.sh" \
     --tap-dir "$REPO_ROOT" \
@@ -168,7 +178,11 @@ while IFS= read -r t_file; do
   fi
   check_ruby_policy "$rendered" "cask-template"
 done < <(find "${REPO_ROOT}/Casks/templates" -maxdepth 1 -type f -name '*.rb.tmpl' 2>/dev/null | LC_ALL=C sort)
-ok "rendered & policy checked ${TMPL_COUNT} Cask template(s)"
+if [ "$TMPL_COUNT" -ne 3 ] || [ "$TMPL_TOKENS" != "owo-helper owo-mux owo-speak" ]; then
+  fail "expected 3 Cask templates (owo-helper owo-mux owo-speak), found ${TMPL_COUNT} (${TMPL_TOKENS})"
+else
+  ok "rendered & policy checked ${TMPL_COUNT} Cask template(s) (${TMPL_TOKENS})"
+fi
 
 # 5. Governance verbatim checks against .owo-spec/templates/
 if [ -d "${REPO_ROOT}/.owo-spec/templates" ]; then
