@@ -1,0 +1,162 @@
+class OwoHarness < Formula
+  desc "Agent-agnostic rules, skills, and local workflow tools for coding agents"
+  homepage "https://github.com/OwO-Workshop/owo-harness"
+  url "https://github.com/OwO-Workshop/owo-harness/archive/4a4dcc125faf846f6622821ffdda9f78d9973f30.tar.gz"
+  version "0.1.0"
+  sha256 "43aa85a18b59646868f690890759f824127be0ecceb3ba14f47b27755f78859c"
+  license "MIT"
+  head "https://github.com/OwO-Workshop/owo-harness.git", branch: "main"
+
+  depends_on arch: :arm64
+  depends_on :macos
+
+  def install
+    pkgshare.install "CONTRIBUTING.md",
+                     "INSTALL.md",
+                     "LICENSE",
+                     "README.md",
+                     "SECURITY.md",
+                     "TRADEMARK.md",
+                     "extensions",
+                     "guides",
+                     "rules",
+                     "skills",
+                     "templates",
+                     "tools"
+
+    (bin/"owo-harness-init").write <<~EOS
+      #!/usr/bin/env bash
+      # Opt-in initializer for $OWO_HOME (mode 0700). Never mutates agent homes or shell rc files.
+      set -euo pipefail
+
+      STAGED_HARNESS="#{opt_pkgshare}"
+      TARGET_HOME=""
+      DRY_RUN="0"
+
+      usage() {
+        cat <<'HELP'
+      Usage: owo-harness-init [OPTIONS]
+
+      Explicitly initializes an OwO Harness workspace ($OWO_HOME, mode 0700) from the
+      read-only Homebrew staged copy. Never modifies ~/.claude, ~/.codex, ~/.gemini,
+      or shell rc files.
+
+      Options:
+        --target <dir>   Target OWO_HOME directory (default: $OWO_HOME or $HOME/.owo)
+        --dry-run        Print planned actions without writing to disk
+        --print-path     Print the read-only staged harness path and exit
+        -h, --help       Show this help
+      HELP
+      }
+
+      die() {
+        printf 'owo-harness-init: error: %s\\n' "$1" >&2
+        exit 1
+      }
+
+      while [ "$#" -gt 0 ]; do
+        case "$1" in
+          --target)
+            [ "$#" -ge 2 ] || die "--target requires a directory"
+            TARGET_HOME="$2"
+            shift 2
+            ;;
+          --dry-run)
+            DRY_RUN="1"
+            shift
+            ;;
+          --print-path)
+            printf '%s\\n' "$STAGED_HARNESS"
+            exit 0
+            ;;
+          -h|--help)
+            usage
+            exit 0
+            ;;
+          *)
+            die "unknown argument: $1"
+            ;;
+        esac
+      done
+
+      if [ -z "$TARGET_HOME" ]; then
+        TARGET_HOME="${OWO_HOME:-${HOME}/.owo}"
+      fi
+
+      if printf '%s\\n' "$TARGET_HOME" | grep -qE '(^|/)\\.\\.(/|$)'; then
+        die "refusing path traversal in --target: ${TARGET_HOME}"
+      fi
+      if [ "$TARGET_HOME" != "/" ]; then
+        TARGET_HOME="${TARGET_HOME%/}"
+      fi
+      if [ -L "$TARGET_HOME" ]; then
+        die "refusing symlink target: ${TARGET_HOME}"
+      fi
+
+      HARNESS_DEST="${TARGET_HOME}/harness"
+      if [ -L "$HARNESS_DEST" ]; then
+        die "refusing symlink destination: ${HARNESS_DEST}"
+      fi
+
+      if [ "$DRY_RUN" = "1" ]; then
+        printf '[dry-run] Would create 0700 workspace at %s\\n' "$TARGET_HOME"
+        printf '[dry-run] Would stage harness files from %s -> %s\\n' "$STAGED_HARNESS" "$HARNESS_DEST"
+        printf '[dry-run] Would create 0700 subdirs: audits artifacts cache credentials extensions secret-access\\n'
+        exit 0
+      fi
+
+      if [ -e "$HARNESS_DEST" ] && [ -n "$(ls -A "$HARNESS_DEST" 2>/dev/null || true)" ]; then
+        die "destination already exists and is non-empty: ${HARNESS_DEST} (update via git pull or pick a clean --target)"
+      fi
+
+      umask 077
+      mkdir -p -- "$TARGET_HOME" "$HARNESS_DEST"
+      chmod 700 "$TARGET_HOME"
+
+      for subdir in audits artifacts cache credentials extensions secret-access; do
+        mkdir -p -- "${TARGET_HOME}/${subdir}"
+        chmod 700 "${TARGET_HOME}/${subdir}"
+      done
+
+      cp -R -- "${STAGED_HARNESS}/." "${HARNESS_DEST}/"
+
+      printf 'Initialized OwO Harness workspace at %s (mode 0700)\\n' "$TARGET_HOME"
+      printf 'Read %s/INSTALL.md to wire optional agent adapters explicitly.\\n' "$HARNESS_DEST"
+    EOS
+    chmod 0755, bin/"owo-harness-init"
+  end
+
+  def caveats
+    <<~EOS
+      OwO Harness has been staged read-only at:
+        #{opt_pkgshare}
+
+      Install does NOT modify $OWO_HOME, ~/.claude, ~/.codex, ~/.gemini, or your
+      shell profile automatically.
+
+      To initialize a local workspace explicitly (preview first with --dry-run):
+        owo-harness-init --dry-run
+        owo-harness-init
+
+      Or use the pull-only git clone workflow (RULE-002):
+        git clone https://github.com/OwO-Workshop/owo-harness.git "${OWO_HOME:-$HOME/.owo}/harness"
+    EOS
+  end
+
+  test do
+    assert_path_exists pkgshare/"rules/AGENTS.md"
+    assert_path_exists pkgshare/"INSTALL.md"
+    assert_equal opt_pkgshare.to_s, shell_output("#{bin}/owo-harness-init --print-path").strip
+
+    system bin/"owo-harness-init", "--dry-run", "--target", testpath/"dry-run-home"
+    refute_path_exists testpath/"dry-run-home"
+
+    target = testpath/"owo-home"
+    system bin/"owo-harness-init", "--target", target
+    assert_path_exists target/"harness/rules/AGENTS.md"
+    assert_equal 0700, target.stat.mode & 0777
+    refute_path_exists testpath/".claude"
+    refute_path_exists testpath/".codex"
+    refute_path_exists testpath/".gemini"
+  end
+end

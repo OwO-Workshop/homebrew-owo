@@ -1,0 +1,32 @@
+cask "owo-mux" do
+  arch arm: "arm64"
+
+  version "__VERSION__"
+  sha256 "__SHA256__"
+
+  url "https://github.com/OwO-Workshop/owo-mux/releases/download/v#{version}/OwO-Mux-#{version}-#{arch}.dmg"
+  name "OwO Mux"
+  desc "Native Apple Silicon Metal cockpit for parallel coding agent sessions"
+  homepage "https://github.com/OwO-Workshop/owo-mux"
+
+  depends_on arch: :arm64
+  depends_on macos: :ventura
+
+  app "OwO Mux.app"
+  binary "#{appdir}/OwO Mux.app/Contents/MacOS/owo-mux"
+
+  uninstall quit: "dev.constdecimalserrno.owo-mux"
+
+  zap trash: [
+    "~/.config/owo/mux.toml",
+    "~/Library/Application Support/owo-mux",
+    "~/Library/Caches/dev.constdecimalserrno.owo-mux",
+    "~/Library/Preferences/dev.constdecimalserrno.owo-mux.plist",
+    "~/Library/Saved Application State/dev.constdecimalserrno.owo-mux.savedState",
+  ]
+
+  caveats <<~EOS
+    OwO Mux runs standalone (zero forced transitive installs), initiates zero
+    host network connections, and never edits ~/.claude, ~/.codex, or ~/.gemini.
+  EOS
+end

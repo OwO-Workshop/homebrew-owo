@@ -1,14 +1,115 @@
 # OwO Workshop Homebrew Tap
 
-Official Homebrew tap for **OwO Workshop** (`owo-monitor`, `owo-mux`, `owo-helper`).
+Official Apple Silicon (`arm64`) Homebrew tap for **The OwO Line** (`OwO-Workshop`).
 
-## Usage
+Every Formula and Cask in this tap follows the non-negotiable guarantees in [`.owo-spec/CHARTER.md`](.owo-spec/CHARTER.md):
+
+- **100% à-la-carte & standalone:** Zero forced transitive dependencies between OwO products (`brew install` of one product never pulls in another).
+- **Apple Silicon M-series (`arm64`) only:** Every Formula and Cask explicitly declares `depends_on arch: :arm64` (`aarch64-apple-darwin`). Intel (`x86_64`) and universal fat binaries are out of scope.
+- **Zero-network runtime:** Installed OwO binaries and core `.app` bundles initiate zero telemetry, zero update checks, and zero background network connections.
+- **Zero silent mutation:** Installing or upgrading never modifies `~/.claude`, `~/.codex`, `~/.gemini`, `~/.zshrc`, or `$OWO_HOME`. Any workspace setup requires an explicit user-run command (e.g. `owo-harness-init`).
+- **Clean removal:** Every Cask defines complete `uninstall` and `zap trash:` stanzas (never `sha256 :no_check`).
+
+---
+
+## Quick Start
 
 ```bash
 brew tap OwO-Workshop/tap
 ```
 
-Formulas and casks land here automatically as each repo publishes signed releases:
-- `Formula/owo-monitor.rb` - prebuilt Rust TUI monitor from [`OwO-Workshop/owo-harness`](https://github.com/OwO-Workshop/owo-harness)
-- `Casks/owo-mux.rb` - native macOS cockpit from [`OwO-Workshop/owo-mux`](https://github.com/OwO-Workshop/owo-mux)
-- `Casks/owo-helper.rb` - macOS Talk/Hop/Confirm helper from [`OwO-Workshop/owo-hardware`](https://github.com/OwO-Workshop/owo-hardware)
+Pick only the tools you want:
+
+```bash
+# Live today (builds / stages from verified source archives)
+brew install OwO-Workshop/tap/owo            # Zero-network Apple Silicon CLI & modular MCP gateway
+brew install OwO-Workshop/tap/owo-monitor    # Native Apple Silicon Rust TUI + statusline.py
+brew install OwO-Workshop/tap/owo-harness    # Read-only staged rules/skills + opt-in owo-harness-init
+
+# Activates automatically once first signed arm64 .dmg releases cut
+# brew install --cask OwO-Workshop/tap/owo-mux
+# brew install --cask OwO-Workshop/tap/owo-speak
+# brew install --cask OwO-Workshop/tap/owo-helper
+# brew install --cask OwO-Workshop/tap/owo-control
+```
+
+---
+
+## Product Matrix
+
+| Token | Kind | Status | Source Repository | Runtime Network | Notes |
+|---|---|---|---|---|---|
+| `owo` | Formula | **Live** | [`OwO-Workshop/owo-control`](https://github.com/OwO-Workshop/owo-control) | None | Native `arm64` CLI & standalone MCP gateway (`-C target-cpu=apple-m1`) |
+| `owo-monitor` | Formula | **Live** | [`OwO-Workshop/owo-harness`](https://github.com/OwO-Workshop/owo-harness) | None | Native `arm64` Rust TUI (`-C target-cpu=apple-m1`) + `statusline.py` in `libexec` |
+| `owo-harness` | Formula | **Live** | [`OwO-Workshop/owo-harness`](https://github.com/OwO-Workshop/owo-harness) | None | Stages harness read-only in `pkgshare` + opt-in `owo-harness-init` (`0700`, `--dry-run`) |
+| `owo-mux` | Cask | Staged template | [`OwO-Workshop/owo-mux`](https://github.com/OwO-Workshop/owo-mux) | None (PTY children only) | Activates on first Developer-ID-signed, notarized `arm64` `.dmg` (`Casks/templates/owo-mux.rb.tmpl`) |
+| `owo-speak` | Cask | Staged template | [`OwO-Workshop/owo-speak`](https://github.com/OwO-Workshop/owo-speak) | None (sandboxed XPC) | Activates on first signed `arm64` `.dmg`; macOS 15+ (`Casks/templates/owo-speak.rb.tmpl`) |
+| `owo-helper` | Cask | Staged template | [`OwO-Workshop/owo-hardware`](https://github.com/OwO-Workshop/owo-hardware) | None | Activates on first signed `arm64` `.dmg` (`Casks/templates/owo-helper.rb.tmpl`) |
+| `owo-control` | Cask | Staged template | [`OwO-Workshop/owo-control`](https://github.com/OwO-Workshop/owo-control) | None | Activates on first signed `arm64` `.dmg`; macOS 15+ (`Casks/templates/owo-control.rb.tmpl`) |
+
+> **Why are unreleased Casks in `Casks/templates/*.rb.tmpl`?**
+> Homebrew discovers every `*.rb` file recursively under `Casks/`. Keeping unreleased Casks as validated `.rb.tmpl` templates ensures `brew tap OwO-Workshop/tap` never breaks on placeholder digests while CI still renders and audits every template on every push.
+
+---
+
+## Activating or Bumping a Cask Release
+
+When a product repository tags and publishes a signed, notarized `arm64` `.dmg` with its verified SHA-256 digest, activate (or bump) its Cask in one atomic step:
+
+```bash
+# Preview first without modifying disk
+./scripts/bump-cask.sh --cask owo-mux --version 0.1.0 --sha256 <64-hex-sha256> --dry-run
+
+# Activate Casks/owo-mux.rb (or bump in place if already live)
+./scripts/bump-cask.sh --cask owo-mux --version 0.1.0 --sha256 <64-hex-sha256>
+```
+
+`scripts/bump-cask.sh` fails closed unless:
+- `--cask` is valid kebab-case and has a live Cask or template
+- `--version` is strict semver without a leading `v`
+- `--sha256` is 64 lowercase hex characters (never `:no_check`)
+- The rendered Cask passes `ruby -c`, declares `depends_on arch: :arm64`, has zero transitive `owo-*` dependencies, has zero `preflight`/`postflight` hooks, and defines both `uninstall` and `zap trash:`.
+
+---
+
+## Clean Uninstall & Zap
+
+```bash
+# Remove a Formula
+brew uninstall owo-monitor
+
+# Remove a Cask (app bundle + CLI symlink)
+brew uninstall --cask owo-mux
+
+# Remove a Cask plus its local app support, caches, preferences, and config files
+brew uninstall --cask --zap owo-mux
+```
+
+For `owo-speak`, encrypted transcripts use a device-only macOS Keychain key (`kSecAttrAccessibleWhenUnlockedThisDeviceOnly`); delete the Keychain item first (or run `owo-speak shred` once available) for crypto-shredding before zapping disk state.
+
+---
+
+## Local Verification & CI Invariants
+
+CI runs on Apple Silicon (`macos-15`) and enforces:
+1. `.owo-spec/` zero-drift check via `OwO-Workshop/.github/.github/workflows/check-owo-spec.yml@main`
+2. Unit tests for `scripts/bump-cask.sh` (`scripts/test-bump-cask.sh`)
+3. Tap security & policy audit (`scripts/audit-tap.sh`): `ruby -c`, `depends_on arch: :arm64`, zero transitive `owo-*` deps, zero `postflight` / agent-home mutations, verbatim governance files, and `ADR-0002` privacy leak gate (`0` hits)
+4. `brew style` and `brew audit` on the tap plus `brew style` on all rendered Cask templates
+5. End-to-end `brew install` + `brew test` smoke check on `owo-harness`
+
+Run locally:
+
+```bash
+./scripts/test-bump-cask.sh
+./scripts/audit-tap.sh
+```
+
+---
+
+## Governance & License
+
+- **License:** [MIT](LICENSE)
+- **Contributing (No CLA, Inbound = Outbound):** [CONTRIBUTING.md](CONTRIBUTING.md)
+- **Security Policy:** [SECURITY.md](SECURITY.md)
+- **Trademark Policy:** [TRADEMARK.md](TRADEMARK.md)
