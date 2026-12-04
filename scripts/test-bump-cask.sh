@@ -183,6 +183,31 @@ EOF
 assert_fails "rejects template with forced transitive owo-* dependency" \
   "$BUMP_SCRIPT" --tap-dir "$TAP4" --cask owo-coupled --version 0.1.0 --sha256 "$VALID_SHA1"
 
+# Test 9: Real tap templates must be exactly owo-helper, owo-mux, and owo-speak
+REAL_TEMPLATES=""
+while IFS= read -r tmpl_path; do
+  [ -z "$tmpl_path" ] && continue
+  token="$(basename -- "$tmpl_path" .rb.tmpl)"
+  if [ -z "$REAL_TEMPLATES" ]; then
+    REAL_TEMPLATES="$token"
+  else
+    REAL_TEMPLATES="${REAL_TEMPLATES} ${token}"
+  fi
+done < <(find "${REPO_ROOT}/Casks/templates" -maxdepth 1 -type f -name '*.rb.tmpl' | LC_ALL=C sort)
+assert_eq "real tap has exactly 3 cask templates" "owo-helper owo-mux owo-speak" "$REAL_TEMPLATES"
+
+for token in owo-helper owo-mux owo-speak; do
+  if "$BUMP_SCRIPT" --tap-dir "$REPO_ROOT" --cask "$token" --version 0.1.0 --sha256 "$VALID_SHA1" --dry-run >/dev/null 2>&1; then
+    pass "real tap template ${token} validates via --dry-run"
+  else
+    fail "real tap template ${token} failed --dry-run validation"
+  fi
+done
+
+# Test 10: Retired owo-control cask must be rejected (now owo ui in Formula/owo.rb)
+assert_fails "rejects retired owo-control cask" \
+  "$BUMP_SCRIPT" --tap-dir "$REPO_ROOT" --cask "owo-control" --version 0.1.0 --sha256 "$VALID_SHA1" --dry-run
+
 printf 'Summary: %d passed, %d failed\n' "$PASS_COUNT" "$FAIL_COUNT"
 if [ "$FAIL_COUNT" -ne 0 ]; then
   exit 1

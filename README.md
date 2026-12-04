@@ -22,7 +22,7 @@ Pick only the tools you want:
 
 ```bash
 # Live today (builds / stages from verified source archives)
-brew install OwO-Workshop/tap/owo            # Zero-network Apple Silicon CLI & modular MCP gateway
+brew install OwO-Workshop/tap/owo            # Zero-network Apple Silicon CLI, local WebView UI (owo ui) & modular MCP gateway
 brew install OwO-Workshop/tap/owo-monitor    # Native Apple Silicon Rust TUI + statusline.py
 brew install OwO-Workshop/tap/owo-harness    # Read-only staged rules/skills + opt-in owo-harness-init
 
@@ -30,7 +30,6 @@ brew install OwO-Workshop/tap/owo-harness    # Read-only staged rules/skills + o
 # brew install --cask OwO-Workshop/tap/owo-mux
 # brew install --cask OwO-Workshop/tap/owo-speak
 # brew install --cask OwO-Workshop/tap/owo-helper
-# brew install --cask OwO-Workshop/tap/owo-control
 ```
 
 ---
@@ -39,13 +38,12 @@ brew install OwO-Workshop/tap/owo-harness    # Read-only staged rules/skills + o
 
 | Token | Kind | Status | Source Repository | Runtime Network | Notes |
 |---|---|---|---|---|---|
-| `owo` | Formula | **Live** | [`OwO-Workshop/owo-control`](https://github.com/OwO-Workshop/owo-control) | None | Native `arm64` CLI & standalone MCP gateway (`-C target-cpu=apple-m1`) |
+| `owo` | Formula | **Live** | [`OwO-Workshop/owo-control`](https://github.com/OwO-Workshop/owo-control) | None | Native `arm64` CLI, local WebView UI server (`owo ui`), and modular `owo mcp` gateway (`-C target-cpu=apple-m1`) |
 | `owo-monitor` | Formula | **Live** | [`OwO-Workshop/owo-harness`](https://github.com/OwO-Workshop/owo-harness) | None | Native `arm64` Rust TUI (`-C target-cpu=apple-m1`) + `statusline.py` in `libexec` |
 | `owo-harness` | Formula | **Live** | [`OwO-Workshop/owo-harness`](https://github.com/OwO-Workshop/owo-harness) | None | Stages harness read-only in `pkgshare` + opt-in `owo-harness-init` (`0700`, `--dry-run`) |
 | `owo-mux` | Cask | Staged template | [`OwO-Workshop/owo-mux`](https://github.com/OwO-Workshop/owo-mux) | None (PTY children only) | Activates on first Developer-ID-signed, notarized `arm64` `.dmg` (`Casks/templates/owo-mux.rb.tmpl`) |
 | `owo-speak` | Cask | Staged template | [`OwO-Workshop/owo-speak`](https://github.com/OwO-Workshop/owo-speak) | None (sandboxed XPC) | Activates on first signed `arm64` `.dmg`; macOS 15+ (`Casks/templates/owo-speak.rb.tmpl`) |
 | `owo-helper` | Cask | Staged template | [`OwO-Workshop/owo-hardware`](https://github.com/OwO-Workshop/owo-hardware) | None | Activates on first signed `arm64` `.dmg` (`Casks/templates/owo-helper.rb.tmpl`) |
-| `owo-control` | Cask | Staged template | [`OwO-Workshop/owo-control`](https://github.com/OwO-Workshop/owo-control) | None | Activates on first signed `arm64` `.dmg`; macOS 15+ (`Casks/templates/owo-control.rb.tmpl`) |
 
 > **Why are unreleased Casks in `Casks/templates/*.rb.tmpl`?**
 > Homebrew discovers every `*.rb` file recursively under `Casks/`. Keeping unreleased Casks as validated `.rb.tmpl` templates ensures `brew tap OwO-Workshop/tap` never breaks on placeholder digests while CI still renders and audits every template on every push.
