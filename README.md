@@ -30,6 +30,10 @@ brew install OwO-Workshop/owo/owo-macros     # Hotkey launcher macros
 brew install OwO-Workshop/owo/owo-harness    # Read-only staged rules/skills + opt-in owo-harness-init
 brew install OwO-Workshop/owo/owo-print      # LAN-only Apple Silicon 3D printer CLI (owo-print), daemon (owo-printd) & MCP bridge
 
+# Activates once upstream standalone crates cut tagged releases
+# brew install OwO-Workshop/owo/owo-mcp
+# brew install OwO-Workshop/owo/owo-maker
+
 # Activates automatically once first signed arm64 .dmg releases cut
 # brew install --cask OwO-Workshop/owo/owo-mux
 # brew install --cask OwO-Workshop/owo/owo-speak
@@ -49,12 +53,14 @@ brew install OwO-Workshop/owo/owo-print      # LAN-only Apple Silicon 3D printer
 | `owo-macros` | Formula | **Live** | [`OwO-Workshop/owo-harness`](https://github.com/OwO-Workshop/owo-harness) | None | Hotkey launcher macros (`new-chat`, `new-ticket`) from the `companions-v0.2.0` release |
 | `owo-harness` | Formula | **Live** | [`OwO-Workshop/owo-harness`](https://github.com/OwO-Workshop/owo-harness) | None | Stages harness read-only in `pkgshare` + opt-in `owo-harness-init` (`0700`, `--dry-run`) |
 | `owo-print` | Formula | **Live** | [`OwO-Workshop/owo-print`](https://github.com/OwO-Workshop/owo-print) | LAN-only (RFC 1918) | Native `arm64` 3D printer CLI (`owo-print`), daemon (`owo-printd`), MCP bridge, and `owo ui print` (`-C target-cpu=apple-m1`) |
+| `owo-mcp` | Formula | Staged template | [`OwO-Workshop/owo-control`](https://github.com/OwO-Workshop/owo-control) | None | Standalone `arm64` Rust MCP stdio router (`crates/owo-mcp`, `-C target-cpu=apple-m1`); activates when `crates/owo-mcp` is tagged (`Formula/templates/owo-mcp.rb.tmpl`) |
+| `owo-maker` | Formula | Staged template | [`OwO-Workshop/owo-maker`](https://github.com/OwO-Workshop/owo-maker) | None | Local-only `arm64` CAD/ECAD/Blender/DFM CLI & MCP (`crates/owo-maker-cli`, `-C target-cpu=apple-m1`); activates on first tagged release (`Formula/templates/owo-maker.rb.tmpl`) |
 | `owo-mux` | Cask | Staged template | [`OwO-Workshop/owo-mux`](https://github.com/OwO-Workshop/owo-mux) | None (PTY children only) | Activates on first Developer-ID-signed, notarized `arm64` `.dmg` (`Casks/templates/owo-mux.rb.tmpl`) |
 | `owo-speak` | Cask | Staged template | [`OwO-Workshop/owo-speak`](https://github.com/OwO-Workshop/owo-speak) | None (sandboxed XPC) | Activates on first signed `arm64` `.dmg`; macOS 15+ (`Casks/templates/owo-speak.rb.tmpl`) |
 | `owo-macros` | Cask | Staged template | [`OwO-Workshop/owo-macros`](https://github.com/OwO-Workshop/owo-macros) | None | Headless `OwO Macros.app` daemon; activates on first signed `arm64` `.dmg` (`Casks/templates/owo-macros.rb.tmpl`) |
 
-> **Why are unreleased Casks in `Casks/templates/*.rb.tmpl`?**
-> Homebrew discovers every `*.rb` file recursively under `Casks/`. Keeping unreleased Casks as validated `.rb.tmpl` templates ensures `brew tap OwO-Workshop/owo` never breaks on placeholder digests while CI still renders and audits every template on every push.
+> **Why are unreleased Formulae and Casks in `Formula/templates/*.rb.tmpl` and `Casks/templates/*.rb.tmpl`?**
+> Homebrew discovers every `*.rb` file recursively under `Formula/` and `Casks/`. Keeping unreleased Formulae and Casks as validated `.rb.tmpl` templates ensures `brew tap OwO-Workshop/owo` never breaks on placeholder digests while CI still renders and audits templates cleanly.
 
 ---
 
