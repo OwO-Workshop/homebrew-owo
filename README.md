@@ -22,7 +22,7 @@ Pick only the tools you want:
 
 ```bash
 # Live today (builds / stages from verified source archives)
-brew install OwO-Workshop/owo/owo            # Zero-network Apple Silicon CLI, local WebView UI (owo ui) & modular MCP gateway
+brew install OwO-Workshop/owo/owo            # Apple Silicon CLI (owo), local WebView UI (owo ui), MCP gateway, owo-hw-broker & owo-fetch
 brew install OwO-Workshop/owo/owo-monitor    # Native Apple Silicon Rust TUI (prebuilt, no Rust needed)
 brew install OwO-Workshop/owo/owo-statusline # Agent status line (owo-statusline)
 brew install OwO-Workshop/owo/control-panel  # Local control panel (prebuilt)
@@ -64,7 +64,7 @@ brew install OwO-Workshop/owo/owo-suite-hardware # OwO Hardware suite (owo / owo
 
 | Token | Kind | Status | Source Repository | Runtime Network | Notes |
 |---|---|---|---|---|---|
-| `owo` | Formula | **Live** | [`OwO-Workshop/owo-control`](https://github.com/OwO-Workshop/owo-control) | None | Native `arm64` CLI, local WebView UI server (`owo ui`), and modular `owo mcp` gateway (`-C target-cpu=apple-m1`) |
+| `owo` | Formula | **Live** | [`OwO-Workshop/owo-control`](https://github.com/OwO-Workshop/owo-control) | None | Native `arm64` control-plane bundle: `owo` CLI / `owo ui` / `owo mcp`, `owo-hw-broker`, and `owo-fetch` (`-C target-cpu=apple-m1`) |
 | `owo-monitor` | Formula | **Live** | [`OwO-Workshop/owo-harness`](https://github.com/OwO-Workshop/owo-harness) | None | Prebuilt `arm64` Rust TUI from the `companions-v0.2.0` release (no Rust toolchain) |
 | `owo-statusline` | Formula | **Live** | [`OwO-Workshop/owo-harness`](https://github.com/OwO-Workshop/owo-harness) | None | Stdlib Python agent status line (`owo-statusline`); split out of `owo-monitor` in 0.2.0 |
 | `control-panel` | Formula | **Live** | [`OwO-Workshop/owo-harness`](https://github.com/OwO-Workshop/owo-harness) | None (loopback only) | Prebuilt `arm64` local control panel from the `companions-v0.2.0` release |
