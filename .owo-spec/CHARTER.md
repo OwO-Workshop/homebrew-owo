@@ -1,6 +1,6 @@
 # The OwO Line - Master Charter
 
-This charter is the single enforceable specification for every repository under [`OwO-Workshop`](https://github.com/OwO-Workshop) (**The OwO Line**). All product definitions, system design documents ([`products/`](products/README.md)), canonical JSON config schemas ([`schemas/v1/`](schemas/v1/)), security and Apple Silicon policies ([`policies/`](policies/)), design tokens ([`tokens/`](tokens/)), shared themes ([`themes/`](themes/)), zero-network local WebView UI kit ([`ui-kit/`](ui-kit/)), and governance templates ([`templates/`](templates/)) live here in `OwO-Workshop/owo-spec` as the master guiding principles. Product repos inherit these files into `.owo-spec/` via `scripts/sync-spec.sh` and verify zero drift in CI, while we dogfood `OwO-Workshop/owo-harness` to build every repository.
+This charter is the single enforceable specification for every repository under [`OwO-Workshop`](https://github.com/OwO-Workshop) (**The OwO Line**). All product definitions, system design documents ([`products/`](products/README.md)), canonical JSON config schemas ([`schemas/v1/`](schemas/v1/)), security, release/versioning, and Apple Silicon policies ([`policies/`](policies/)), design tokens ([`tokens/`](tokens/)), shared themes ([`themes/`](themes/)), zero-network local WebView UI kit ([`ui-kit/`](ui-kit/)), and governance templates ([`templates/`](templates/)) live here in `OwO-Workshop/owo-spec` as the master guiding principles. Product repos inherit these files into `.owo-spec/` via `scripts/sync-spec.sh` and verify zero drift in CI, while we dogfood `OwO-Workshop/owo-harness` to build every repository.
 
 If a local repo doc or convenience shortcut conflicts with this charter, this charter wins.
 
@@ -28,7 +28,7 @@ Every default fails closed. Convenience never overrides isolation or input valid
 - **Memory & error safety:** Handle every error with context. Zero `.unwrap()` or `.expect()` on untrusted input in Rust (`RULE-025`), zero force unwraps in Swift, strict TypeScript + schema validation, and zero bare `except:` in Python.
 - **Supply-chain, web & privacy gates:** Lockfiles committed, CodeQL + dependency audits in CI, strict Content-Security-Policy with zero third-party runtime fetches on static web fallback surfaces (`owo-hardware` `host/web/`), and `ADR-0002` zero personal/machine leaks (strictly `constdecimalserrno` / `OwO-Workshop` public identity).
 
-See [policies/security.md](policies/security.md) for the concrete checklist and CI gate rules.
+See [policies/security.md](policies/security.md) for the concrete checklist and CI gate rules, and [policies/release-and-versioning.md](policies/release-and-versioning.md) for SemVer tags, `SHA256SUMS.txt`, keyless SLSA Sigstore build provenance, and CI self-verification gates.
 
 ### Pillar 3 - Apple Silicon M-Series Macs Only (`aarch64-apple-darwin`) + Max Performance
 We trade broad OS portability for native speed, battery life, and zero abstraction tax.
