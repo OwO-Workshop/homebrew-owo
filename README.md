@@ -32,7 +32,7 @@ brew install OwO-Workshop/owo/owo-harness    # Read-only staged rules/skills + o
 # Activates automatically once first signed arm64 .dmg releases cut
 # brew install --cask OwO-Workshop/owo/owo-mux
 # brew install --cask OwO-Workshop/owo/owo-speak
-# brew install --cask OwO-Workshop/owo/owo-helper
+# brew install --cask OwO-Workshop/owo/owo-macros
 ```
 
 ---
@@ -49,7 +49,7 @@ brew install OwO-Workshop/owo/owo-harness    # Read-only staged rules/skills + o
 | `owo-harness` | Formula | **Live** | [`OwO-Workshop/owo-harness`](https://github.com/OwO-Workshop/owo-harness) | None | Stages harness read-only in `pkgshare` + opt-in `owo-harness-init` (`0700`, `--dry-run`) |
 | `owo-mux` | Cask | Staged template | [`OwO-Workshop/owo-mux`](https://github.com/OwO-Workshop/owo-mux) | None (PTY children only) | Activates on first Developer-ID-signed, notarized `arm64` `.dmg` (`Casks/templates/owo-mux.rb.tmpl`) |
 | `owo-speak` | Cask | Staged template | [`OwO-Workshop/owo-speak`](https://github.com/OwO-Workshop/owo-speak) | None (sandboxed XPC) | Activates on first signed `arm64` `.dmg`; macOS 15+ (`Casks/templates/owo-speak.rb.tmpl`) |
-| `owo-helper` | Cask | Staged template | [`OwO-Workshop/owo-hardware`](https://github.com/OwO-Workshop/owo-hardware) | None | Activates on first signed `arm64` `.dmg` (`Casks/templates/owo-helper.rb.tmpl`) |
+| `owo-macros` | Cask | Staged template | [`OwO-Workshop/owo-macros`](https://github.com/OwO-Workshop/owo-macros) | None | Headless `OwO Macros.app` daemon; activates on first signed `arm64` `.dmg` (`Casks/templates/owo-macros.rb.tmpl`) |
 
 > **Why are unreleased Casks in `Casks/templates/*.rb.tmpl`?**
 > Homebrew discovers every `*.rb` file recursively under `Casks/`. Keeping unreleased Casks as validated `.rb.tmpl` templates ensures `brew tap OwO-Workshop/owo` never breaks on placeholder digests while CI still renders and audits every template on every push.

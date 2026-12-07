@@ -1,0 +1,32 @@
+cask "owo-macros" do
+  arch arm: "arm64"
+
+  version "__VERSION__"
+  sha256 "__SHA256__"
+
+  url "https://github.com/OwO-Workshop/owo-macros/releases/download/v#{version}/OwO-Macros-#{version}-#{arch}.dmg"
+  name "OwO Macros"
+  desc "Headless Apple Silicon global-hotkey and macro daemon for coding agents"
+  homepage "https://github.com/OwO-Workshop/owo-macros"
+
+  depends_on arch: :arm64
+  depends_on formula: "owo-workshop/owo/owo"
+  depends_on macos: :ventura
+
+  app "OwO Macros.app"
+
+  uninstall quit: "dev.constdecimalserrno.owo-macros"
+
+  zap trash: [
+    "~/.config/owo/macros.toml",
+    "~/Library/Application Support/owo/macros",
+    "~/Library/Caches/dev.constdecimalserrno.owo-macros",
+    "~/Library/Preferences/dev.constdecimalserrno.owo-macros.plist",
+  ]
+
+  caveats <<~EOS
+    OwO Macros runs headless with zero forced sibling installs, zero network
+    access, and requires explicit macOS Accessibility approval for global
+    F13/F16-F18 hotkeys. Configure it with `owo ui macros`.
+  EOS
+end

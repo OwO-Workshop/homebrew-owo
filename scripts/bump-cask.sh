@@ -24,7 +24,7 @@ invariants (ruby -c, depends_on arch: :arm64, depends_on formula: "owo-workshop/
 zero sibling owo-* deps, uninstall + zap stanzas, zero postflight mutations).
 
 Options:
-  --cask <name>       Cask token (e.g. owo-mux, owo-speak, owo-helper)
+  --cask <name>       Cask token (e.g. owo-macros, owo-mux, owo-speak)
   --version <semver>  Release semver without leading 'v' (e.g. 0.1.0, 1.2.3-rc.1)
   --sha256 <hex>      Lowercase 64-character SHA-256 hex digest (never :no_check)
   --tap-dir <dir>     Tap root directory (default: repo root)

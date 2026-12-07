@@ -181,6 +181,9 @@ ok "ruby -c & policy checked ${LIVE_CASK_COUNT} live Cask(s)"
 if [ -e "${REPO_ROOT}/Casks/templates/owo-control.rb.tmpl" ] || [ -e "${REPO_ROOT}/Casks/owo-control.rb" ]; then
   fail "retired owo-control Cask must not exist (now owo ui in Formula/owo.rb)"
 fi
+if [ -e "${REPO_ROOT}/Casks/templates/owo-helper.rb.tmpl" ] || [ -e "${REPO_ROOT}/Casks/owo-helper.rb" ]; then
+  fail "retired owo-helper Cask must not exist (replaced by owo-macros Cask)"
+fi
 
 TMPL_COUNT=0
 TMPL_TOKENS=""
@@ -210,8 +213,8 @@ while IFS= read -r t_file; do
   fi
   check_ruby_policy "$rendered" "cask-template"
 done < <(find "${REPO_ROOT}/Casks/templates" -maxdepth 1 -type f -name '*.rb.tmpl' 2>/dev/null | LC_ALL=C sort)
-if [ "$TMPL_COUNT" -ne 3 ] || [ "$TMPL_TOKENS" != "owo-helper owo-mux owo-speak" ]; then
-  fail "expected 3 Cask templates (owo-helper owo-mux owo-speak), found ${TMPL_COUNT} (${TMPL_TOKENS})"
+if [ "$TMPL_COUNT" -ne 3 ] || [ "$TMPL_TOKENS" != "owo-macros owo-mux owo-speak" ]; then
+  fail "expected 3 Cask templates (owo-macros owo-mux owo-speak), found ${TMPL_COUNT} (${TMPL_TOKENS})"
 else
   ok "rendered & policy checked ${TMPL_COUNT} Cask template(s) (${TMPL_TOKENS})"
 fi
