@@ -40,6 +40,24 @@ brew install OwO-Workshop/owo/owo-print      # LAN-only Apple Silicon 3D printer
 # brew install --cask OwO-Workshop/owo/owo-macros
 ```
 
+Or install one of the **3 Persona Suite meta-formulae** (`owo-suite-dev`, `owo-suite-maker`, `owo-suite-hardware`), which bundle each persona's live formula dependencies and print explicit `owo mcp --profile` + companion Cask instructions in `caveats`:
+
+```bash
+brew install OwO-Workshop/owo/owo-suite-dev      # OwO Dev suite (owo, owo-harness, owo-monitor + Dev Cask caveats)
+brew install OwO-Workshop/owo/owo-suite-maker    # OwO Maker suite (owo, owo-print + staged owo-maker & Figma MCP caveats)
+brew install OwO-Workshop/owo/owo-suite-hardware # OwO Hardware suite (owo / owo ui hardware / owo-hw-broker)
+```
+
+---
+
+## Persona Suites
+
+| Persona Suite | Formula Token | Live Formula Dependencies | MCP Profile | Companion Casks / Staged Notes |
+|---|---|---|---|---|
+| **OwO Dev** | `owo-suite-dev` | `owo`, `owo-harness`, `owo-monitor` | `owo mcp --profile dev` | Homebrew formulae cannot depend on Casks; install `owo-mux`, `owo-speak`, and `owo-macros` Casks explicitly via `brew install --cask` once signed `.dmg` releases ship (printed in `caveats`) |
+| **OwO Maker** | `owo-suite-maker` | `owo`, `owo-print` | `owo mcp --profile maker` | `owo-maker` is staged at `Formula/templates/owo-maker.rb.tmpl` and joins as a direct dependency once tagged; pair alongside the official Figma MCP directly (no wrapper) |
+| **OwO Hardware** | `owo-suite-hardware` | `owo` | `owo mcp --profile hardware` | OwO Terminal (`ESP32-S3`) and OwO Pad (`RP2040`) host tooling (`owo ui hardware`, `owo-hw-broker`) ships in `owo`, with static web fallback in `OwO-Workshop/owo-hardware` (`host/web/`) |
+
 ---
 
 ## Product Matrix
