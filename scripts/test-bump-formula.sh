@@ -158,6 +158,8 @@ assert_fails "rejects unknown formula" \
   "$BUMP_SCRIPT" --tap-dir "$TAP1" --formula "owo-nonexistent" --url "$OWO_RELEASE_URL" --version 0.2.0 --sha256 "$VALID_SHA1"
 assert_fails "rejects missing --version when formula has explicit version line" \
   "$BUMP_SCRIPT" --tap-dir "$TAP1" --formula owo --url "$OWO_RELEASE_URL" --sha256 "$VALID_SHA1"
+assert_fails "rejects multiline formula name" \
+  "$BUMP_SCRIPT" --tap-dir "$TAP1" --formula "$(printf 'owo\nevil')" --url "$OWO_RELEASE_URL" --version 0.2.0 --sha256 "$VALID_SHA1"
 
 # Test 6: Reject symlink destination in Formula/
 TAP2="${TEST_WORK}/tap2"

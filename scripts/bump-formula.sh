@@ -46,12 +46,23 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
+reject_multiline() {
+  local label="$1"
+  local val="$2"
+  case "$val" in
+    *$'\n'*|*$'\r'*)
+      die "${label} must be single-line"
+      ;;
+  esac
+}
+
 reject_traversal() {
   local label="$1"
   local path="$2"
   if [ -z "$path" ]; then
     die "${label} must not be empty"
   fi
+  reject_multiline "$label" "$path"
   if grep -qE '(^|/)\.\.(/|$)' <<< "$path"; then
     die "${label} contains disallowed path traversal ('..'): ${path}"
   fi
@@ -102,11 +113,16 @@ done
 [ -n "$URL" ] || die "missing required --url <release-url>"
 [ -n "$SHA256" ] || die "missing required --sha256 <64-hex>"
 
+reject_multiline "--formula" "$FORMULA_NAME"
+reject_multiline "--url" "$URL"
+reject_multiline "--sha256" "$SHA256"
+reject_multiline "--version" "$VERSION"
+
 if ! grep -qE '^[a-z0-9]+(-[a-z0-9]+)*$' <<< "$FORMULA_NAME"; then
   die "invalid --formula token '${FORMULA_NAME}' (expected lowercase kebab-case)"
 fi
 
-if ! grep -qE '^https://github\.com/OwO-Workshop/[a-z0-9][a-z0-9-]*/releases/download/([a-z0-9-]+-)?v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?/[A-Za-z0-9._-]+$' <<< "$URL"; then
+if ! grep -qE '^https://github\.com/OwO-Workshop/[a-z0-9][a-z0-9-]*/releases/download/([a-z0-9-]+-)?v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?/[A-Za-z0-9][A-Za-z0-9._-]*$' <<< "$URL"; then
   die "invalid --url '${URL}' (expected tagged https://github.com/OwO-Workshop/<repo>/releases/download/<tag>/<artifact>)"
 fi
 
@@ -149,24 +165,36 @@ fi
 
 umask 077
 TMP_STAGE="$(mktemp "${FORMULAS_DIR}/.${FORMULA_NAME}.rb.stage.XXXXXX")"
-chmod 600 "$TMP_STAGE"
 
-awk -v url="$URL" -v ver="$VERSION" -v sha="$SHA256" -v has_ver="$HAS_EXPLICIT_VERSION" '
-  BEGIN { url_done = 0; sha_done = 0; ver_done = 0 }
+BUMP_URL="$URL" BUMP_VER="$VERSION" BUMP_SHA="$SHA256" BUMP_HAS_VER="$HAS_EXPLICIT_VERSION" \
+awk '
+  BEGIN {
+    url = ENVIRON["BUMP_URL"]
+    ver = ENVIRON["BUMP_VER"]
+    sha = ENVIRON["BUMP_SHA"]
+    has_ver = ENVIRON["BUMP_HAS_VER"]
+    url_done = 0; sha_done = 0; ver_done = 0
+  }
   /^[[:space:]]*revision[[:space:]]+[0-9]+[[:space:]]*$/ {
     next
   }
   /^[[:space:]]*url[[:space:]]+"[^"]*"[[:space:]]*$/ {
-    sub(/"[^"]*"/, "\"" url "\"")
+    match($0, /^[[:space:]]*/)
+    print substr($0, 1, RLENGTH) "url \"" url "\""
     url_done++
+    next
   }
   /^[[:space:]]*version[[:space:]]+"[^"]*"[[:space:]]*$/ {
-    sub(/"[^"]*"/, "\"" ver "\"")
+    match($0, /^[[:space:]]*/)
+    print substr($0, 1, RLENGTH) "version \"" ver "\""
     ver_done++
+    next
   }
   /^[[:space:]]*sha256[[:space:]]+"[^"]*"[[:space:]]*$/ {
-    sub(/"[^"]*"/, "\"" sha "\"")
+    match($0, /^[[:space:]]*/)
+    print substr($0, 1, RLENGTH) "sha256 \"" sha "\""
     sha_done++
+    next
   }
   { print }
   END {
@@ -180,14 +208,6 @@ awk -v url="$URL" -v ver="$VERSION" -v sha="$SHA256" -v has_ver="$HAS_EXPLICIT_V
 ' "$LIVE_PATH" > "$TMP_STAGE" || die "failed to locate unique url/sha256/version lines in ${LIVE_PATH}"
 
 # Validate rendered formula against OwO tap invariants before writing
-if ! grep -Fq "url \"${URL}\"" "$TMP_STAGE"; then
-  die "rendered formula did not set expected url"
-fi
-
-if ! grep -qE '^[[:space:]]*sha256[[:space:]]+"'"${SHA256}"'"[[:space:]]*$' "$TMP_STAGE"; then
-  die "rendered formula did not set expected sha256 \"${SHA256}\""
-fi
-
 if grep -qE '/archive/[0-9a-f]{7,40}\.tar\.gz' "$TMP_STAGE"; then
   die "rendered formula still contains raw commit-SHA archive URL"
 fi
@@ -216,10 +236,6 @@ if [ -n "$OWO_DEPS" ]; then
   if [ -n "$BAD_DEPS" ]; then
     die "rendered formula violates à-la-carte independence with forced sibling OwO dependency"
   fi
-fi
-
-if grep -qE '^[[:space:]]*(pre|post)flight[[:space:]]+do' "$TMP_STAGE"; then
-  die "rendered formula contains forbidden preflight/postflight block"
 fi
 
 if ! ruby -c "$TMP_STAGE" >/dev/null 2>&1; then

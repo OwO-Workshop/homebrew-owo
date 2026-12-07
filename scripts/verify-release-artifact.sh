@@ -66,10 +66,25 @@ done
 [ -n "$SHA256" ] || die "missing required --sha256 <64-hex>"
 [ -n "$WORK_DIR" ] || die "missing required --dir <dir>"
 
+reject_multiline() {
+  local label="$1"
+  local val="$2"
+  case "$val" in
+    *$'\n'*|*$'\r'*)
+      die "${label} must be single-line"
+      ;;
+  esac
+}
+
+reject_multiline "--repo" "$REPO"
+reject_multiline "--artifact" "$ARTIFACT"
+reject_multiline "--sha256" "$SHA256"
+reject_multiline "--dir" "$WORK_DIR"
+
 if ! grep -qE '^[a-z0-9][a-z0-9-]*$' <<< "$REPO"; then
   die "invalid --repo '${REPO}'"
 fi
-if ! grep -qE '^[A-Za-z0-9._-]+$' <<< "$ARTIFACT" || grep -qE '(^|/)\.\.(/|$)' <<< "$ARTIFACT"; then
+if ! grep -qE '^[A-Za-z0-9][A-Za-z0-9._-]*$' <<< "$ARTIFACT"; then
   die "invalid --artifact '${ARTIFACT}'"
 fi
 if ! grep -qE '^[0-9a-f]{64}$' <<< "$SHA256"; then
@@ -116,11 +131,11 @@ if ! (cd -- "$WORK_DIR" && printf '%s  %s\n' "$SHA256" "$ARTIFACT" | shasum -a 2
   die "shasum -a 256 -c verification failed for ${ARTIFACT}"
 fi
 
-# Verify Sigstore build provenance attestations via gh CLI
+# Verify Sigstore build provenance attestations against downloaded offline bundles
 command -v gh >/dev/null 2>&1 || die "gh CLI is required for attestation verification"
-gh attestation verify "$ARTIFACT_PATH" --repo "OwO-Workshop/${REPO}" >/dev/null \
+gh attestation verify "$ARTIFACT_PATH" --repo "OwO-Workshop/${REPO}" --bundle "$ARTIFACT_BUNDLE" >/dev/null \
   || die "gh attestation verify failed for ${ARTIFACT} (OwO-Workshop/${REPO})"
-gh attestation verify "$SUMS_PATH" --repo "OwO-Workshop/${REPO}" >/dev/null \
+gh attestation verify "$SUMS_PATH" --repo "OwO-Workshop/${REPO}" --bundle "$SUMS_BUNDLE" >/dev/null \
   || die "gh attestation verify failed for SHA256SUMS.txt (OwO-Workshop/${REPO})"
 
 printf 'OK: verified %s (%s) from OwO-Workshop/%s\n' "$ARTIFACT" "$SHA256" "$REPO"

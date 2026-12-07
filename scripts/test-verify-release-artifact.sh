@@ -88,8 +88,8 @@ if PATH="${MOCK_PASS_BIN}:${PATH}" "$VERIFY_SCRIPT" \
   --artifact "$ARTIFACT" \
   --sha256 "$GOOD_SHA" \
   --dir "$FIXTURE" >/dev/null 2>&1 \
-  && grep -q "attestation verify ${FIXTURE}/${ARTIFACT} --repo OwO-Workshop/owo-control" "$MOCK_LOG" \
-  && grep -q "attestation verify ${FIXTURE}/SHA256SUMS.txt --repo OwO-Workshop/owo-control" "$MOCK_LOG"; then
+  && grep -q "attestation verify ${FIXTURE}/${ARTIFACT} --repo OwO-Workshop/owo-control --bundle ${FIXTURE}/${ARTIFACT}.sigstore.json" "$MOCK_LOG" \
+  && grep -q "attestation verify ${FIXTURE}/SHA256SUMS.txt --repo OwO-Workshop/owo-control --bundle ${FIXTURE}/SHA256SUMS.txt.sigstore.json" "$MOCK_LOG"; then
   pass "verifies valid artifact, SHA256SUMS.txt, bundles, and both attestations"
 else
   fail "failed to verify valid release fixture"
@@ -138,13 +138,27 @@ assert_fails "fails closed when SHA256SUMS.txt.sigstore.json is missing" \
   env PATH="${MOCK_PASS_BIN}:${PATH}" "$VERIFY_SCRIPT" \
   --repo "owo-control" --artifact "$ARTIFACT" --sha256 "$GOOD_SHA" --dir "$NO_SUMS_BUNDLE"
 
-# Test 8: Fails closed on invalid repo / traversal artifact / symlink artifact
+# Test 8: Fails closed on invalid repo / traversal / leading dash / multiline / symlink artifact
 assert_fails "fails closed on path traversal in artifact name" \
   env PATH="${MOCK_PASS_BIN}:${PATH}" "$VERIFY_SCRIPT" \
   --repo "owo-control" --artifact "../evil.tar.gz" --sha256 "$GOOD_SHA" --dir "$FIXTURE"
+assert_fails "fails closed on leading dash in artifact name" \
+  env PATH="${MOCK_PASS_BIN}:${PATH}" "$VERIFY_SCRIPT" \
+  --repo "owo-control" --artifact "-evil.tar.gz" --sha256 "$GOOD_SHA" --dir "$FIXTURE"
+assert_fails "fails closed on multiline repo input" \
+  env PATH="${MOCK_PASS_BIN}:${PATH}" "$VERIFY_SCRIPT" \
+  --repo "$(printf 'owo-control\nevil')" --artifact "$ARTIFACT" --sha256 "$GOOD_SHA" --dir "$FIXTURE"
 assert_fails "fails closed on invalid repo name" \
   env PATH="${MOCK_PASS_BIN}:${PATH}" "$VERIFY_SCRIPT" \
   --repo "evil/repo" --artifact "$ARTIFACT" --sha256 "$GOOD_SHA" --dir "$FIXTURE"
+
+SYMLINK_DIR="${TEST_WORK}/symlink-art"
+cp -R -- "$FIXTURE" "$SYMLINK_DIR"
+rm -f -- "${SYMLINK_DIR}/${ARTIFACT}"
+ln -s "${FIXTURE}/${ARTIFACT}" "${SYMLINK_DIR}/${ARTIFACT}"
+assert_fails "fails closed on symlinked artifact file" \
+  env PATH="${MOCK_PASS_BIN}:${PATH}" "$VERIFY_SCRIPT" \
+  --repo "owo-control" --artifact "$ARTIFACT" --sha256 "$GOOD_SHA" --dir "$SYMLINK_DIR"
 
 printf 'Summary: %d passed, %d failed\n' "$PASS_COUNT" "$FAIL_COUNT"
 if [ "$FAIL_COUNT" -ne 0 ]; then

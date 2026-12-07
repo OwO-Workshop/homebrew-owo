@@ -37,7 +37,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: bump-release-${{ github.event.client_payload.repo || inputs.repo }}-${{ github.event.client_payload.tag || inputs.tag }}
+  group: bump-release-${{ github.event.client_payload.repo || inputs.repo }}-${{ github.event.client_payload.target || inputs.target || github.event.client_payload.artifact || inputs.artifact }}-${{ github.event.client_payload.tag || inputs.tag }}
   cancel-in-progress: false
 
 jobs:
@@ -61,14 +61,20 @@ jobs:
       INPUT_TARGET: ${{ github.event.client_payload.target || inputs.target }}
     steps:
       - name: Checkout homebrew-owo
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          fetch-depth: 0
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Validate inputs and derive target/version
         id: meta
         run: |
           set -euo pipefail
+          for val in "$INPUT_REPO" "$INPUT_TAG" "$INPUT_ARTIFACT" "$INPUT_SHA256" "$INPUT_KIND" "$INPUT_TARGET"; do
+            case "$val" in
+              *$'\n'*|*$'\r'*)
+                printf 'Multiline input is not allowed\n' >&2
+                exit 1
+                ;;
+            esac
+          done
           if ! printf '%s\n' "$INPUT_REPO" | grep -qE '^[a-z0-9][a-z0-9-]*$'; then
             printf 'Invalid repo: %s\n' "$INPUT_REPO" >&2
             exit 1
@@ -77,8 +83,7 @@ jobs:
             printf 'Invalid tag: %s\n' "$INPUT_TAG" >&2
             exit 1
           fi
-          if ! printf '%s\n' "$INPUT_ARTIFACT" | grep -qE '^[A-Za-z0-9._-]+$' \
-            || printf '%s\n' "$INPUT_ARTIFACT" | grep -qE '(^|/)\.\.(/|$)'; then
+          if ! printf '%s\n' "$INPUT_ARTIFACT" | grep -qE '^[A-Za-z0-9][A-Za-z0-9._-]*$'; then
             printf 'Invalid artifact: %s\n' "$INPUT_ARTIFACT" >&2
             exit 1
           fi
@@ -127,10 +132,10 @@ jobs:
           gh release download "$INPUT_TAG" \
             --repo "OwO-Workshop/${INPUT_REPO}" \
             --dir "$DL_DIR" \
-            --pattern "$INPUT_ARTIFACT" \
-            --pattern "SHA256SUMS.txt" \
-            --pattern "${INPUT_ARTIFACT}.sigstore.json" \
-            --pattern "SHA256SUMS.txt.sigstore.json"
+            --pattern="${INPUT_ARTIFACT}" \
+            --pattern="SHA256SUMS.txt" \
+            --pattern="${INPUT_ARTIFACT}.sigstore.json" \
+            --pattern="SHA256SUMS.txt.sigstore.json"
 
       - name: Verify SHA-256 and SLSA build provenance (fail-closed)
         run: |
@@ -149,10 +154,24 @@ jobs:
         run: |
           set -euo pipefail
           if [ "$INPUT_KIND" = "cask" ]; then
+            if [ "$INPUT_TAG" != "v${VERSION}" ]; then
+              printf 'Cask releases must use v<version> tags (got %s)\n' "$INPUT_TAG" >&2
+              exit 1
+            fi
             /bin/bash scripts/bump-cask.sh \
               --cask "$TARGET" \
               --version "$VERSION" \
               --sha256 "$INPUT_SHA256"
+            RENDERED_URL="$(ruby -e '
+              body = File.read(ARGV[0])
+              m = body.match(/^\s*url\s+"([^"]+)"\s*$/)
+              abort("missing url in cask") unless m
+              puts m[1].gsub("\#{version}", ARGV[1]).gsub("\#{arch}", "arm64")
+            ' "Casks/${TARGET}.rb" "$VERSION")"
+            if [ "$RENDERED_URL" != "$RELEASE_URL" ]; then
+              printf 'Cask URL mismatch: rendered %s != verified %s\n' "$RENDERED_URL" "$RELEASE_URL" >&2
+              exit 1
+            fi
           else
             /bin/bash scripts/bump-formula.sh \
               --formula "$TARGET" \
@@ -192,14 +211,20 @@ jobs:
           BRANCH: ${{ steps.meta.outputs.branch }}
         run: |
           set -euo pipefail
-          if git diff --quiet; then
+          if [ -z "$(git status --porcelain -- Formula/ Casks/)" ]; then
             printf 'No changes to commit for %s %s (%s)\n' "$INPUT_KIND" "$TARGET" "$INPUT_TAG"
             exit 0
           fi
 
+          if ! printf '%s\n' "$BRANCH" | grep -qE '^bump/(formula|cask)-[a-z0-9]+(-[a-z0-9]+)*-([a-z0-9-]+-)?v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
+            printf 'Refusing unexpected branch name: %s\n' "$BRANCH" >&2
+            exit 1
+          fi
+
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git checkout -b "$BRANCH"
+          git fetch origin "$BRANCH" 2>/dev/null || true
+          git checkout -B "$BRANCH"
           git add Formula/ Casks/
           git commit -m "chore(${INPUT_KIND}): bump ${TARGET} to ${VERSION} (${INPUT_TAG})"
           git push -u origin "$BRANCH" --force-with-lease
