@@ -221,6 +221,25 @@ EOF
 assert_fails "rejects template with forced sibling formula owo-harness dependency" \
   "$BUMP_SCRIPT" --tap-dir "$TAP4B" --cask owo-coupled-formula --version 0.1.0 --sha256 "$VALID_SHA1"
 
+# Test 8d: Reject array-form or single-quoted sibling dependency
+TAP4C="${TEST_WORK}/tap4c"
+mkdir -p -- "${TAP4C}/Casks/templates"
+cat > "${TAP4C}/Casks/templates/owo-coupled-array.rb.tmpl" <<'EOF'
+cask "owo-coupled-array" do
+  version "__VERSION__"
+  sha256 "__SHA256__"
+  url "https://example.com/coupled-array-#{version}.dmg"
+  depends_on arch: :arm64
+  depends_on formula: "owo-workshop/tap/owo"
+  depends_on cask: ["owo-mux"]
+  app "CoupledArray.app"
+  uninstall quit: "dev.constdecimalserrno.owo-coupled-array"
+  zap trash: ["~/Library/Application Support/owo-coupled-array"]
+end
+EOF
+assert_fails "rejects template with array-form sibling cask dependency" \
+  "$BUMP_SCRIPT" --tap-dir "$TAP4C" --cask owo-coupled-array --version 0.1.0 --sha256 "$VALID_SHA1"
+
 # Test 9: Real tap templates must be exactly owo-helper, owo-mux, and owo-speak
 REAL_TEMPLATES=""
 while IFS= read -r tmpl_path; do

@@ -30,7 +30,7 @@ class OwoPrint < Formula
         owo-print queue list
         owo-print mcp
 
-      With `owo` installed, `owo ui print` opens the dashboard once owo-control ships it.
+      Run `owo ui print` to open the dashboard once owo-control ships it.
     EOS
   end
 

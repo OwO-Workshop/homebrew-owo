@@ -62,7 +62,7 @@ check_ruby_policy() {
   # 2b. Zero forced sibling installs: reject any OwO dependency other than the shared owo core.
   local owo_deps=""
   local bad_deps=""
-  owo_deps="$(grep -E '^[[:space:]]*depends_on[[:space:]]+(cask:|formula:)?[[:space:]]*"([^"]*/)?(owo(-|")|control-panel")' "$file" || true)"
+  owo_deps="$(grep -E '^[[:space:]]*depends_on[[:space:]]+.*["'\'']([^"'\'']*/)?(owo(-|["'\''])|control-panel["'\''])' "$file" || true)"
   if [ -n "$owo_deps" ]; then
     if [ "$kind" = "formula" ] && [ "$token" != "owo" ]; then
       bad_deps="$(printf '%s\n' "$owo_deps" | grep -vE '^[[:space:]]*depends_on[[:space:]]+"(owo-workshop/tap/)?owo"[[:space:]]*$' || true)"

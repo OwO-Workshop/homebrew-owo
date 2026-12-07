@@ -197,7 +197,7 @@ if ! grep -qE '^[[:space:]]*depends_on[[:space:]]+formula:[[:space:]]*"owo-works
   die 'rendered cask missing required '\''depends_on formula: "owo-workshop/tap/owo"'\'''
 fi
 
-BAD_DEPS="$(grep -E '^[[:space:]]*depends_on[[:space:]]+(cask:|formula:)?[[:space:]]*"([^"]*/)?(owo(-|")|control-panel")' "$TMP_STAGE" | grep -vE '^[[:space:]]*depends_on[[:space:]]+formula:[[:space:]]*"owo-workshop/tap/owo"[[:space:]]*$' || true)"
+BAD_DEPS="$(grep -E '^[[:space:]]*depends_on[[:space:]]+.*["'\'']([^"'\'']*/)?(owo(-|["'\''])|control-panel["'\''])' "$TMP_STAGE" | grep -vE '^[[:space:]]*depends_on[[:space:]]+formula:[[:space:]]*"owo-workshop/tap/owo"[[:space:]]*$' || true)"
 if [ -n "$BAD_DEPS" ]; then
   die "rendered cask violates à-la-carte independence with forced sibling OwO dependency"
 fi
