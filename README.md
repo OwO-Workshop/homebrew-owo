@@ -60,7 +60,7 @@ brew install OwO-Workshop/owo/owo-print      # LAN-only Apple Silicon 3D printer
 | `owo-macros` | Cask | Staged template | [`OwO-Workshop/owo-macros`](https://github.com/OwO-Workshop/owo-macros) | None | Headless `OwO Macros.app` daemon; activates on first signed `arm64` `.dmg` (`Casks/templates/owo-macros.rb.tmpl`) |
 
 > **Why are unreleased Formulae and Casks in `Formula/templates/*.rb.tmpl` and `Casks/templates/*.rb.tmpl`?**
-> Homebrew discovers every `*.rb` file recursively under `Formula/` and `Casks/`. Keeping unreleased Formulae and Casks as validated `.rb.tmpl` templates ensures `brew tap OwO-Workshop/owo` never breaks on placeholder digests while CI still renders and audits templates cleanly.
+> Homebrew discovers every `*.rb` file recursively under `Formula/` and `Casks/`. Keeping unreleased Formulae and Casks as `.rb.tmpl` templates ensures `brew tap OwO-Workshop/owo` never breaks on placeholder digests (and CI renders and audits every Cask template on every push).
 
 ---
 
