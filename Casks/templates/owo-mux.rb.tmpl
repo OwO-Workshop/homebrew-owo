@@ -10,6 +10,7 @@ cask "owo-mux" do
   homepage "https://github.com/OwO-Workshop/owo-mux"
 
   depends_on arch: :arm64
+  depends_on formula: "owo-workshop/tap/owo"
   depends_on macos: :ventura
 
   app "OwO Mux.app"
@@ -26,7 +27,7 @@ cask "owo-mux" do
   ]
 
   caveats <<~EOS
-    OwO Mux runs standalone (zero forced transitive installs), initiates zero
-    host network connections, and never edits ~/.claude, ~/.codex, or ~/.gemini.
+    OwO Mux runs with zero forced sibling installs, initiates zero host
+    network connections, and never edits ~/.claude, ~/.codex, or ~/.gemini.
   EOS
 end

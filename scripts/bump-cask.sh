@@ -20,8 +20,8 @@ Usage: bump-cask.sh --cask <name> --version <semver> --sha256 <64-hex> [OPTIONS]
 
 Activates Casks/templates/<name>.rb.tmpl into Casks/<name>.rb (or updates an
 existing Casks/<name>.rb) with verified version and SHA-256, enforcing OwO tap
-invariants (ruby -c, depends_on arch: :arm64, zero transitive owo-* deps,
-uninstall + zap stanzas, zero postflight mutations).
+invariants (ruby -c, depends_on arch: :arm64, depends_on formula: "owo-workshop/tap/owo",
+zero sibling owo-* deps, uninstall + zap stanzas, zero postflight mutations).
 
 Options:
   --cask <name>       Cask token (e.g. owo-mux, owo-speak, owo-helper)
@@ -193,8 +193,13 @@ if ! grep -qE '^[[:space:]]*depends_on[[:space:]]+arch:[[:space:]]*:arm64([[:spa
   die "rendered cask missing required 'depends_on arch: :arm64'"
 fi
 
-if grep -qE '^[[:space:]]*depends_on[[:space:]]+(cask:|formula:)?[[:space:]]*"(owo-|owo")' "$TMP_STAGE"; then
-  die "rendered cask violates à-la-carte independence with forced owo-* dependency"
+if ! grep -qE '^[[:space:]]*depends_on[[:space:]]+formula:[[:space:]]*"owo-workshop/tap/owo"[[:space:]]*$' "$TMP_STAGE"; then
+  die 'rendered cask missing required '\''depends_on formula: "owo-workshop/tap/owo"'\'''
+fi
+
+BAD_DEPS="$(grep -E '^[[:space:]]*depends_on[[:space:]]+(cask:|formula:)?[[:space:]]*"([^"]*/)?(owo(-|")|control-panel")' "$TMP_STAGE" | grep -vE '^[[:space:]]*depends_on[[:space:]]+formula:[[:space:]]*"owo-workshop/tap/owo"[[:space:]]*$' || true)"
+if [ -n "$BAD_DEPS" ]; then
+  die "rendered cask violates à-la-carte independence with forced sibling OwO dependency"
 fi
 
 if grep -qE '^[[:space:]]*(postflight|preflight)[[:space:]]+do' "$TMP_STAGE"; then

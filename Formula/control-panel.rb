@@ -7,6 +7,7 @@ class ControlPanel < Formula
 
   depends_on arch: :arm64
   depends_on :macos
+  depends_on "owo-workshop/tap/owo"
 
   def install
     bin.install "bin/control-panel"

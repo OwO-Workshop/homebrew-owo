@@ -70,6 +70,7 @@ cask "owo-demo" do
   homepage "https://github.com/OwO-Workshop/owo-demo"
 
   depends_on arch: :arm64
+  depends_on formula: "owo-workshop/tap/owo"
   depends_on macos: :ventura
 
   app "OwO Demo.app"
@@ -165,7 +166,24 @@ EOF
 assert_fails "rejects template missing depends_on arch: :arm64" \
   "$BUMP_SCRIPT" --tap-dir "$TAP3" --cask owo-bad --version 0.1.0 --sha256 "$VALID_SHA1"
 
-# Test 8: Reject template with forced transitive owo-* dependency
+# Test 8: Reject template missing required depends_on formula: "owo-workshop/tap/owo"
+TAP4A="${TEST_WORK}/tap4a"
+mkdir -p -- "${TAP4A}/Casks/templates"
+cat > "${TAP4A}/Casks/templates/owo-nocore.rb.tmpl" <<'EOF'
+cask "owo-nocore" do
+  version "__VERSION__"
+  sha256 "__SHA256__"
+  url "https://example.com/nocore-#{version}.dmg"
+  depends_on arch: :arm64
+  app "NoCore.app"
+  uninstall quit: "dev.constdecimalserrno.owo-nocore"
+  zap trash: ["~/Library/Application Support/owo-nocore"]
+end
+EOF
+assert_fails "rejects template missing depends_on formula: \"owo-workshop/tap/owo\"" \
+  "$BUMP_SCRIPT" --tap-dir "$TAP4A" --cask owo-nocore --version 0.1.0 --sha256 "$VALID_SHA1"
+
+# Test 8b: Reject template with forced sibling owo-* dependency (even when core dep is present)
 TAP4="${TEST_WORK}/tap4"
 mkdir -p -- "${TAP4}/Casks/templates"
 cat > "${TAP4}/Casks/templates/owo-coupled.rb.tmpl" <<'EOF'
@@ -173,6 +191,7 @@ cask "owo-coupled" do
   version "__VERSION__"
   sha256 "__SHA256__"
   url "https://example.com/coupled-#{version}.dmg"
+  depends_on formula: "owo-workshop/tap/owo"
   depends_on arch: :arm64
   depends_on cask: "owo-mux"
   app "Coupled.app"
@@ -180,8 +199,27 @@ cask "owo-coupled" do
   zap trash: ["~/Library/Application Support/owo-coupled"]
 end
 EOF
-assert_fails "rejects template with forced transitive owo-* dependency" \
+assert_fails "rejects template with forced sibling cask owo-mux dependency" \
   "$BUMP_SCRIPT" --tap-dir "$TAP4" --cask owo-coupled --version 0.1.0 --sha256 "$VALID_SHA1"
+
+# Test 8c: Reject template with tap-qualified sibling formula dependency
+TAP4B="${TEST_WORK}/tap4b"
+mkdir -p -- "${TAP4B}/Casks/templates"
+cat > "${TAP4B}/Casks/templates/owo-coupled-formula.rb.tmpl" <<'EOF'
+cask "owo-coupled-formula" do
+  version "__VERSION__"
+  sha256 "__SHA256__"
+  url "https://example.com/coupled-formula-#{version}.dmg"
+  depends_on formula: "owo-workshop/tap/owo"
+  depends_on formula: "owo-workshop/tap/owo-harness"
+  depends_on arch: :arm64
+  app "CoupledFormula.app"
+  uninstall quit: "dev.constdecimalserrno.owo-coupled-formula"
+  zap trash: ["~/Library/Application Support/owo-coupled-formula"]
+end
+EOF
+assert_fails "rejects template with forced sibling formula owo-harness dependency" \
+  "$BUMP_SCRIPT" --tap-dir "$TAP4B" --cask owo-coupled-formula --version 0.1.0 --sha256 "$VALID_SHA1"
 
 # Test 9: Real tap templates must be exactly owo-helper, owo-mux, and owo-speak
 REAL_TEMPLATES=""
