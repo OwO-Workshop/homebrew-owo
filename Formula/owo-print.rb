@@ -20,8 +20,9 @@ class OwoPrint < Formula
   def caveats
     <<~EOS
       `owo-print` runs with zero forced sibling installs, zero cloud or
-      internet connections (printer traffic stays on your pinned LAN IPs), and never
-      modifies ~/.claude, ~/.codex, ~/.gemini, or your shell rc files automatically.
+      internet connections (printer traffic stays strictly within your pinned
+      LAN-only RFC 1918 boundary), and never modifies ~/.claude, ~/.codex,
+      ~/.gemini, or your shell rc files automatically.
 
       Printer profiles live in ~/.config/owo/print.toml; printer access codes live only in
       the macOS Keychain, never in that file (see the owo-print README).
@@ -40,6 +41,7 @@ class OwoPrint < Formula
     assert_predicate bin/"owo-print", :executable?
     assert_predicate bin/"owo-printd", :executable?
     assert_match "arm64", shell_output("file #{bin}/owo-print")
+    assert_match "arm64", shell_output("file #{bin}/owo-printd")
     assert_match version.to_s, shell_output("#{bin}/owo-print --version")
     assert_match "queue", shell_output("#{bin}/owo-print --help")
   end
