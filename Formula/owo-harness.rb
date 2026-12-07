@@ -1,9 +1,8 @@
 class OwoHarness < Formula
   desc "Agent-agnostic rules, skills, and local workflow tools for coding agents"
   homepage "https://github.com/OwO-Workshop/owo-harness"
-  url "https://github.com/OwO-Workshop/owo-harness/archive/4a4dcc125faf846f6622821ffdda9f78d9973f30.tar.gz"
-  version "0.1.0"
-  sha256 "43aa85a18b59646868f690890759f824127be0ecceb3ba14f47b27755f78859c"
+  url "https://github.com/OwO-Workshop/owo-harness/releases/download/v0.2.3/owo-harness-0.2.3.tar.gz"
+  sha256 "0ee93aac49edd63be0437c94df735b696ed95429c2de89fcb853c1d54dde2ca6"
   license "MIT"
   head "https://github.com/OwO-Workshop/owo-harness.git", branch: "main"
 
@@ -18,7 +17,6 @@ class OwoHarness < Formula
                      "README.md",
                      "SECURITY.md",
                      "TRADEMARK.md",
-                     "extensions",
                      "guides",
                      "rules",
                      "skills",

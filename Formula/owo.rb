@@ -1,22 +1,15 @@
 class Owo < Formula
   desc "Apple Silicon CLI, owo ui server, owo mcp, owo-fetch, and owo-hw-broker"
   homepage "https://github.com/OwO-Workshop/owo-control"
-  url "https://github.com/OwO-Workshop/owo-control/archive/287b259ea945fd1d309092c3e6d46cf22a52ce59.tar.gz"
-  version "0.1.0"
-  sha256 "ddd3e3e4ad016f3693e62112929a3408cc4edb9e18aabb265b9ad5db068a7933"
+  url "https://github.com/OwO-Workshop/owo-control/releases/download/v0.1.0/owo-0.1.0-aarch64-apple-darwin.tar.gz"
+  sha256 "01a0e32eb68e51197e91a48a72f9474c99492543586e7338657b318b53b7141d"
   license "Apache-2.0"
-  revision 2
-  head "https://github.com/OwO-Workshop/owo-control.git", branch: "main"
 
-  depends_on "rust" => :build
   depends_on arch: :arm64
   depends_on :macos
 
   def install
-    ENV.append "RUSTFLAGS", "-C target-cpu=apple-m1"
-    system "cargo", "install", *std_cargo_args(path: "crates/owo-cli")
-    system "cargo", "install", *std_cargo_args(path: "crates/owo-hw-broker")
-    system "cargo", "install", *std_cargo_args(path: "crates/owo-fetch")
+    bin.install "owo", "owo-hw-broker", "owo-fetch"
   end
 
   def caveats

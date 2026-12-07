@@ -9,31 +9,29 @@ class OwoSuiteMaker < Formula
   depends_on arch: :arm64
   depends_on :macos
   depends_on "owo-workshop/owo/owo"
+  depends_on "owo-workshop/owo/owo-maker"
   depends_on "owo-workshop/owo/owo-print"
 
   def install
     (pkgshare/"suite.txt").write <<~EOS
       suite=owo-suite-maker
       profile=maker
-      formulae=owo,owo-print
-      staged_formulae=owo-maker
+      formulae=owo,owo-maker,owo-print
     EOS
   end
 
   def caveats
     <<~EOS
       OwO Maker Persona Suite installs the live Apple Silicon formula components
-      (owo, owo-print) with zero cloud or internet connections (printer traffic
-      stays strictly within your pinned LAN-only RFC 1918 boundary) and zero
-      silent mutation of ~/.claude, ~/.codex, ~/.gemini, or your shell rc files.
+      (owo, owo-maker, owo-print) with zero cloud or internet connections
+      (printer traffic stays strictly within your pinned LAN-only RFC 1918
+      boundary) and zero silent mutation of ~/.claude, ~/.codex, ~/.gemini, or
+      your shell rc files.
 
-      Run the Maker MCP profile or open the local print dashboard:
+      Run the Maker MCP profile or open the local dashboards:
         owo mcp --profile maker
+        owo ui maker
         owo ui print
-
-      `owo-maker` is currently staged in Formula/templates/owo-maker.rb.tmpl and
-      will be added as a direct dependency once its first tagged release ships:
-        brew install OwO-Workshop/owo/owo-maker
 
       Pair alongside the official Figma MCP directly (no OwO wrapper).
     EOS
@@ -43,6 +41,7 @@ class OwoSuiteMaker < Formula
     assert_path_exists pkgshare/"suite.txt"
     assert_match "profile=maker", (pkgshare/"suite.txt").read
     assert_path_exists formula_opt_bin("owo-workshop/owo/owo")/"owo"
+    assert_path_exists formula_opt_bin("owo-workshop/owo/owo-maker")/"owo-maker"
     assert_path_exists formula_opt_bin("owo-workshop/owo/owo-print")/"owo-print"
   end
 end

@@ -1,20 +1,16 @@
 class OwoPrint < Formula
   desc "Apple Silicon LAN-only 3D printer CLI, owo-printd daemon, and MCP bridge"
   homepage "https://github.com/OwO-Workshop/owo-print"
-  url "https://github.com/OwO-Workshop/owo-print/archive/bf2ada191217af65a2fb33ee1a1291f29a4953af.tar.gz"
-  version "0.1.0"
-  sha256 "ea542c2cf069ce64d53b9b3b7d4a10164c2b71f44b11678cf6a2bfd24a1deae4"
+  url "https://github.com/OwO-Workshop/owo-print/releases/download/v0.1.0/owo-print-0.1.0-aarch64-apple-darwin.tar.gz"
+  sha256 "c7cf7650c4733e6eb6fd9a5ce5a3c73660888fe5adbdef2446136b0830be9c14"
   license "Apache-2.0"
-  head "https://github.com/OwO-Workshop/owo-print.git", branch: "main"
 
-  depends_on "rust" => :build
   depends_on arch: :arm64
   depends_on :macos
   depends_on "owo-workshop/owo/owo"
 
   def install
-    ENV.append "RUSTFLAGS", "-C target-cpu=apple-m1"
-    system "cargo", "install", *std_cargo_args(path: "crates/owo-print-cli")
+    bin.install "owo-print", "owo-printd"
   end
 
   def caveats

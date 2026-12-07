@@ -29,10 +29,10 @@ brew install OwO-Workshop/owo/control-panel  # Local control panel (prebuilt)
 brew install OwO-Workshop/owo/owo-macros     # Hotkey launcher macros
 brew install OwO-Workshop/owo/owo-harness    # Read-only staged rules/skills + opt-in owo-harness-init
 brew install OwO-Workshop/owo/owo-print      # LAN-only Apple Silicon 3D printer CLI (owo-print), daemon (owo-printd) & MCP bridge
+brew install OwO-Workshop/owo/owo-maker      # Local-only Apple Silicon CAD/ECAD/Blender/DFM CLI (owo-maker)
 
 # Activates once upstream standalone crates cut tagged releases
 # brew install OwO-Workshop/owo/owo-mcp
-# brew install OwO-Workshop/owo/owo-maker
 
 # Activates automatically once first signed arm64 .dmg releases cut
 # brew install --cask OwO-Workshop/owo/owo-mux
@@ -44,7 +44,7 @@ Or install one of the **3 Persona Suite meta-formulae** (`owo-suite-dev`, `owo-s
 
 ```bash
 brew install OwO-Workshop/owo/owo-suite-dev      # OwO Dev suite (owo, owo-harness, owo-monitor + Dev Cask caveats)
-brew install OwO-Workshop/owo/owo-suite-maker    # OwO Maker suite (owo, owo-print + staged owo-maker & Figma MCP caveats)
+brew install OwO-Workshop/owo/owo-suite-maker    # OwO Maker suite (owo, owo-maker, owo-print + Figma MCP caveats)
 brew install OwO-Workshop/owo/owo-suite-hardware # OwO Hardware suite (owo / owo ui hardware / owo-hw-broker)
 ```
 
@@ -55,7 +55,7 @@ brew install OwO-Workshop/owo/owo-suite-hardware # OwO Hardware suite (owo / owo
 | Persona Suite | Formula Token | Live Formula Dependencies | MCP Profile | Companion Casks / Staged Notes |
 |---|---|---|---|---|
 | **OwO Dev** | `owo-suite-dev` | `owo`, `owo-harness`, `owo-monitor` | `owo mcp --profile dev` | Homebrew formulae cannot depend on Casks; install `owo-mux`, `owo-speak`, and `owo-macros` Casks explicitly via `brew install --cask` once signed `.dmg` releases ship (printed in `caveats`) |
-| **OwO Maker** | `owo-suite-maker` | `owo`, `owo-print` | `owo mcp --profile maker` | `owo-maker` is staged at `Formula/templates/owo-maker.rb.tmpl` and joins as a direct dependency once tagged; pair alongside the official Figma MCP directly (no wrapper) |
+| **OwO Maker** | `owo-suite-maker` | `owo`, `owo-maker`, `owo-print` | `owo mcp --profile maker` | Pair alongside the official Figma MCP directly (no wrapper) |
 | **OwO Hardware** | `owo-suite-hardware` | `owo` | `owo mcp --profile hardware` | OwO Terminal (`ESP32-S3`) and OwO Pad (`RP2040`) host tooling (`owo ui hardware`, `owo-hw-broker`) is hosted by `owo`, with static web fallback in `OwO-Workshop/owo-hardware` (`host/web/`) |
 
 ---
@@ -64,15 +64,15 @@ brew install OwO-Workshop/owo/owo-suite-hardware # OwO Hardware suite (owo / owo
 
 | Token | Kind | Status | Source Repository | Runtime Network | Notes |
 |---|---|---|---|---|---|
-| `owo` | Formula | **Live** | [`OwO-Workshop/owo-control`](https://github.com/OwO-Workshop/owo-control) | None | Native `arm64` control-plane bundle: `owo` CLI / `owo ui` / `owo mcp`, `owo-hw-broker`, and `owo-fetch` (`-C target-cpu=apple-m1`) |
+| `owo` | Formula | **Live** | [`OwO-Workshop/owo-control`](https://github.com/OwO-Workshop/owo-control) | None | Prebuilt `arm64` control-plane bundle: `owo` CLI / `owo ui` / `owo mcp`, `owo-hw-broker`, and `owo-fetch` (`v0.1.0`, no Rust toolchain) |
 | `owo-monitor` | Formula | **Live** | [`OwO-Workshop/owo-harness`](https://github.com/OwO-Workshop/owo-harness) | None | Prebuilt `arm64` Rust TUI from the `companions-v0.2.0` release (no Rust toolchain) |
 | `owo-statusline` | Formula | **Live** | [`OwO-Workshop/owo-harness`](https://github.com/OwO-Workshop/owo-harness) | None | Stdlib Python agent status line (`owo-statusline`); split out of `owo-monitor` in 0.2.0 |
 | `control-panel` | Formula | **Live** | [`OwO-Workshop/owo-harness`](https://github.com/OwO-Workshop/owo-harness) | None (loopback only) | Prebuilt `arm64` local control panel from the `companions-v0.2.0` release |
 | `owo-macros` | Formula | **Live** | [`OwO-Workshop/owo-harness`](https://github.com/OwO-Workshop/owo-harness) | None | Hotkey launcher macros (`new-chat`, `new-ticket`) from the `companions-v0.2.0` release |
-| `owo-harness` | Formula | **Live** | [`OwO-Workshop/owo-harness`](https://github.com/OwO-Workshop/owo-harness) | None | Stages harness read-only in `pkgshare` + opt-in `owo-harness-init` (`0700`, `--dry-run`) |
-| `owo-print` | Formula | **Live** | [`OwO-Workshop/owo-print`](https://github.com/OwO-Workshop/owo-print) | LAN-only (RFC 1918) | Native `arm64` 3D printer CLI (`owo-print`), daemon (`owo-printd`), MCP bridge, and `owo ui print` (`-C target-cpu=apple-m1`) |
+| `owo-harness` | Formula | **Live** | [`OwO-Workshop/owo-harness`](https://github.com/OwO-Workshop/owo-harness) | None | Stages harness read-only in `pkgshare` + opt-in `owo-harness-init` (`0700`, `--dry-run`, `v0.2.3`) |
+| `owo-print` | Formula | **Live** | [`OwO-Workshop/owo-print`](https://github.com/OwO-Workshop/owo-print) | LAN-only (RFC 1918) | Prebuilt `arm64` 3D printer CLI (`owo-print`), daemon (`owo-printd`), MCP bridge, and `owo ui print` (`v0.1.0`, no Rust toolchain) |
+| `owo-maker` | Formula | **Live** | [`OwO-Workshop/owo-maker`](https://github.com/OwO-Workshop/owo-maker) | None | Prebuilt `arm64` local-only CAD/ECAD/Blender/DFM CLI & MCP (`v0.1.0`, no Rust toolchain) |
 | `owo-mcp` | Formula | Staged template | [`OwO-Workshop/owo-control`](https://github.com/OwO-Workshop/owo-control) | None | Standalone `arm64` Rust MCP stdio router (`crates/owo-mcp`, `-C target-cpu=apple-m1`); activates when `crates/owo-mcp` is tagged (`Formula/templates/owo-mcp.rb.tmpl`) |
-| `owo-maker` | Formula | Staged template | [`OwO-Workshop/owo-maker`](https://github.com/OwO-Workshop/owo-maker) | None | Local-only `arm64` CAD/ECAD/Blender/DFM CLI & MCP (`crates/owo-maker-cli`, `-C target-cpu=apple-m1`); activates on first tagged release (`Formula/templates/owo-maker.rb.tmpl`) |
 | `owo-mux` | Cask | Staged template | [`OwO-Workshop/owo-mux`](https://github.com/OwO-Workshop/owo-mux) | None (PTY children only) | Activates on first Developer-ID-signed, notarized `arm64` `.dmg` (`Casks/templates/owo-mux.rb.tmpl`) |
 | `owo-speak` | Cask | Staged template | [`OwO-Workshop/owo-speak`](https://github.com/OwO-Workshop/owo-speak) | None (sandboxed XPC) | Activates on first signed `arm64` `.dmg`; macOS 15+ (`Casks/templates/owo-speak.rb.tmpl`) |
 | `owo-macros` | Cask | Staged template | [`OwO-Workshop/owo-macros`](https://github.com/OwO-Workshop/owo-macros) | None | Headless `OwO Macros.app` daemon; activates on first signed `arm64` `.dmg` (`Casks/templates/owo-macros.rb.tmpl`) |
