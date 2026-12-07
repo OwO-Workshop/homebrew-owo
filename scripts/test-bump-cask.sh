@@ -70,7 +70,7 @@ cask "owo-demo" do
   homepage "https://github.com/OwO-Workshop/owo-demo"
 
   depends_on arch: :arm64
-  depends_on formula: "owo-workshop/tap/owo"
+  depends_on formula: "owo-workshop/owo/owo"
   depends_on macos: :ventura
 
   app "OwO Demo.app"
@@ -166,7 +166,7 @@ EOF
 assert_fails "rejects template missing depends_on arch: :arm64" \
   "$BUMP_SCRIPT" --tap-dir "$TAP3" --cask owo-bad --version 0.1.0 --sha256 "$VALID_SHA1"
 
-# Test 8: Reject template missing required depends_on formula: "owo-workshop/tap/owo"
+# Test 8: Reject template missing required depends_on formula: "owo-workshop/owo/owo"
 TAP4A="${TEST_WORK}/tap4a"
 mkdir -p -- "${TAP4A}/Casks/templates"
 cat > "${TAP4A}/Casks/templates/owo-nocore.rb.tmpl" <<'EOF'
@@ -180,7 +180,7 @@ cask "owo-nocore" do
   zap trash: ["~/Library/Application Support/owo-nocore"]
 end
 EOF
-assert_fails "rejects template missing depends_on formula: \"owo-workshop/tap/owo\"" \
+assert_fails "rejects template missing depends_on formula: \"owo-workshop/owo/owo\"" \
   "$BUMP_SCRIPT" --tap-dir "$TAP4A" --cask owo-nocore --version 0.1.0 --sha256 "$VALID_SHA1"
 
 # Test 8b: Reject template with forced sibling owo-* dependency (even when core dep is present)
@@ -191,7 +191,7 @@ cask "owo-coupled" do
   version "__VERSION__"
   sha256 "__SHA256__"
   url "https://example.com/coupled-#{version}.dmg"
-  depends_on formula: "owo-workshop/tap/owo"
+  depends_on formula: "owo-workshop/owo/owo"
   depends_on arch: :arm64
   depends_on cask: "owo-mux"
   app "Coupled.app"
@@ -210,8 +210,8 @@ cask "owo-coupled-formula" do
   version "__VERSION__"
   sha256 "__SHA256__"
   url "https://example.com/coupled-formula-#{version}.dmg"
-  depends_on formula: "owo-workshop/tap/owo"
-  depends_on formula: "owo-workshop/tap/owo-harness"
+  depends_on formula: "owo-workshop/owo/owo"
+  depends_on formula: "owo-workshop/owo/owo-harness"
   depends_on arch: :arm64
   app "CoupledFormula.app"
   uninstall quit: "dev.constdecimalserrno.owo-coupled-formula"
@@ -230,7 +230,7 @@ cask "owo-coupled-array" do
   sha256 "__SHA256__"
   url "https://example.com/coupled-array-#{version}.dmg"
   depends_on arch: :arm64
-  depends_on formula: "owo-workshop/tap/owo"
+  depends_on formula: "owo-workshop/owo/owo"
   depends_on cask: ["owo-mux"]
   app "CoupledArray.app"
   uninstall quit: "dev.constdecimalserrno.owo-coupled-array"
@@ -239,6 +239,24 @@ end
 EOF
 assert_fails "rejects template with array-form sibling cask dependency" \
   "$BUMP_SCRIPT" --tap-dir "$TAP4C" --cask owo-coupled-array --version 0.1.0 --sha256 "$VALID_SHA1"
+
+# Test 8e: Reject template using legacy tap slug instead of owo-workshop/owo/owo
+TAP4D="${TEST_WORK}/tap4d"
+mkdir -p -- "${TAP4D}/Casks/templates"
+cat > "${TAP4D}/Casks/templates/owo-legacy-tap.rb.tmpl" <<'EOF'
+cask "owo-legacy-tap" do
+  version "__VERSION__"
+  sha256 "__SHA256__"
+  url "https://example.com/legacy-tap-#{version}.dmg"
+  depends_on arch: :arm64
+  depends_on formula: "owo-workshop/legacy/owo"
+  app "LegacyTap.app"
+  uninstall quit: "dev.constdecimalserrno.owo-legacy-tap"
+  zap trash: ["~/Library/Application Support/owo-legacy-tap"]
+end
+EOF
+assert_fails "rejects template using non-canonical tap slug for owo core" \
+  "$BUMP_SCRIPT" --tap-dir "$TAP4D" --cask owo-legacy-tap --version 0.1.0 --sha256 "$VALID_SHA1"
 
 # Test 9: Real tap templates must be exactly owo-helper, owo-mux, and owo-speak
 REAL_TEMPLATES=""

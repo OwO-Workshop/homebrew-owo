@@ -78,7 +78,7 @@ Every product in The OwO Line is agent-first by construction — **anything a hu
 | **Layer 2 (Dev)** | `OwO-Workshop/owo-macros` | **OwO Macros** (`OwO Macros.app`, `owo ui macros`, `owo_macros_*` MCP — headless global-hotkey & macro daemon) | Apache-2.0 |
 | **Layer 2 (Maker)** | `OwO-Workshop/owo-maker` *(future target)* | **OwO Maker** (`owo-maker`, `owo ui maker`, `owo_maker_*` MCP — local-only `ADR-0014` `build123d` MCAD, `KiCad 10` ECAD, `Blender` & offline PCBWay/DFM) | Apache-2.0 |
 | **Layer 2 (Maker)** | `OwO-Workshop/owo-print` | **OwO Print** (`owo-print`, `owo-printd`, `owo ui print`, `owo_print_*` MCP — lean standalone LAN-only 3D printer control & headless slicing) | Apache-2.0 |
-| **Distribution** | `OwO-Workshop/homebrew-tap` | À-la-carte formulae & casks (`depends_on "owo"` Mandatory Shared Runtime Core Rule; zero forced sibling installs) + 3 Persona Suite meta-formulae (**OwO Dev**, **OwO Maker**, **OwO Hardware**) (`aarch64-apple-darwin` only) | MIT |
+| **Distribution** | `OwO-Workshop/homebrew-owo` | À-la-carte formulae & casks (`depends_on "owo"` Mandatory Shared Runtime Core Rule; zero forced sibling installs) + 3 Persona Suite meta-formulae (**OwO Dev**, **OwO Maker**, **OwO Hardware**) (`aarch64-apple-darwin` only) | MIT |
 | **Org Automation** | `OwO-Workshop/.github` | Org profile, community health defaults, reusable drift-check CI | MIT |
 
 ---

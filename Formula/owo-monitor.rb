@@ -7,7 +7,7 @@ class OwoMonitor < Formula
 
   depends_on arch: :arm64
   depends_on :macos
-  depends_on "owo-workshop/tap/owo"
+  depends_on "owo-workshop/owo/owo"
 
   def install
     bin.install "bin/owo-monitor"
@@ -16,7 +16,7 @@ class OwoMonitor < Formula
   def caveats
     <<~EOS
       statusline.py no longer ships in this formula's libexec. If your status line
-      ran #{opt_libexec}/statusline.py, install OwO-Workshop/tap/owo-statusline and
+      ran #{opt_libexec}/statusline.py, install OwO-Workshop/owo/owo-statusline and
       point it at #{HOMEBREW_PREFIX}/bin/owo-statusline instead.
     EOS
   end

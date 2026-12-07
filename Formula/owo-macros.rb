@@ -7,7 +7,7 @@ class OwoMacros < Formula
 
   depends_on arch: :arm64
   depends_on :macos
-  depends_on "owo-workshop/tap/owo"
+  depends_on "owo-workshop/owo/owo"
 
   def install
     libexec.install "macros", "lib"
