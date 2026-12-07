@@ -28,6 +28,7 @@ brew install OwO-Workshop/owo/owo-statusline # Agent status line (owo-statusline
 brew install OwO-Workshop/owo/control-panel  # Local control panel (prebuilt)
 brew install OwO-Workshop/owo/owo-macros     # Hotkey launcher macros
 brew install OwO-Workshop/owo/owo-harness    # Read-only staged rules/skills + opt-in owo-harness-init
+brew install OwO-Workshop/owo/owo-print      # LAN-only Apple Silicon 3D printer CLI (owo-print), daemon (owo-printd) & MCP bridge
 
 # Activates automatically once first signed arm64 .dmg releases cut
 # brew install --cask OwO-Workshop/owo/owo-mux
@@ -47,6 +48,7 @@ brew install OwO-Workshop/owo/owo-harness    # Read-only staged rules/skills + o
 | `control-panel` | Formula | **Live** | [`OwO-Workshop/owo-harness`](https://github.com/OwO-Workshop/owo-harness) | None (loopback only) | Prebuilt `arm64` local control panel from the `companions-v0.2.0` release |
 | `owo-macros` | Formula | **Live** | [`OwO-Workshop/owo-harness`](https://github.com/OwO-Workshop/owo-harness) | None | Hotkey launcher macros (`new-chat`, `new-ticket`) from the `companions-v0.2.0` release |
 | `owo-harness` | Formula | **Live** | [`OwO-Workshop/owo-harness`](https://github.com/OwO-Workshop/owo-harness) | None | Stages harness read-only in `pkgshare` + opt-in `owo-harness-init` (`0700`, `--dry-run`) |
+| `owo-print` | Formula | **Live** | [`OwO-Workshop/owo-print`](https://github.com/OwO-Workshop/owo-print) | LAN-only (RFC 1918) | Native `arm64` 3D printer CLI (`owo-print`), daemon (`owo-printd`), MCP bridge, and `owo ui print` (`-C target-cpu=apple-m1`) |
 | `owo-mux` | Cask | Staged template | [`OwO-Workshop/owo-mux`](https://github.com/OwO-Workshop/owo-mux) | None (PTY children only) | Activates on first Developer-ID-signed, notarized `arm64` `.dmg` (`Casks/templates/owo-mux.rb.tmpl`) |
 | `owo-speak` | Cask | Staged template | [`OwO-Workshop/owo-speak`](https://github.com/OwO-Workshop/owo-speak) | None (sandboxed XPC) | Activates on first signed `arm64` `.dmg`; macOS 15+ (`Casks/templates/owo-speak.rb.tmpl`) |
 | `owo-macros` | Cask | Staged template | [`OwO-Workshop/owo-macros`](https://github.com/OwO-Workshop/owo-macros) | None | Headless `OwO Macros.app` daemon; activates on first signed `arm64` `.dmg` (`Casks/templates/owo-macros.rb.tmpl`) |
