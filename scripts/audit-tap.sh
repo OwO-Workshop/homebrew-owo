@@ -59,13 +59,30 @@ check_ruby_policy() {
     fi
   fi
 
-  # 2b. Zero forced sibling installs: reject any OwO dependency other than the shared owo core.
+  # 2b. Zero forced sibling installs: reject any OwO dependency other than the shared owo core,
+  #     except for the 3 explicitly allowlisted Persona Suite meta-formulae.
   local owo_deps=""
   local bad_deps=""
   owo_deps="$(grep -E '^[[:space:]]*depends_on[[:space:]]+.*["'\'']([^"'\'']*/)?(owo(-|["'\''])|control-panel["'\''])' "$file" || true)"
   if [ -n "$owo_deps" ]; then
-    if [ "$kind" = "formula" ] && [ "$token" != "owo" ]; then
-      bad_deps="$(printf '%s\n' "$owo_deps" | grep -vE '^[[:space:]]*depends_on[[:space:]]+"(owo-workshop/owo/)?owo"[[:space:]]*$' || true)"
+    if [ "$kind" = "formula" ]; then
+      case "$token" in
+        owo)
+          bad_deps="$owo_deps"
+          ;;
+        owo-suite-dev)
+          bad_deps="$(printf '%s\n' "$owo_deps" | grep -vE '^[[:space:]]*depends_on[[:space:]]+"(owo-workshop/owo/)?(owo|owo-harness|owo-monitor)"[[:space:]]*$' || true)"
+          ;;
+        owo-suite-maker)
+          bad_deps="$(printf '%s\n' "$owo_deps" | grep -vE '^[[:space:]]*depends_on[[:space:]]+"(owo-workshop/owo/)?(owo|owo-print|owo-maker)"[[:space:]]*$' || true)"
+          ;;
+        owo-suite-hardware)
+          bad_deps="$(printf '%s\n' "$owo_deps" | grep -vE '^[[:space:]]*depends_on[[:space:]]+"(owo-workshop/owo/)?owo"[[:space:]]*$' || true)"
+          ;;
+        *)
+          bad_deps="$(printf '%s\n' "$owo_deps" | grep -vE '^[[:space:]]*depends_on[[:space:]]+"(owo-workshop/owo/)?owo"[[:space:]]*$' || true)"
+          ;;
+      esac
     elif [ "$kind" = "cask" ] || [ "$kind" = "cask-template" ]; then
       bad_deps="$(printf '%s\n' "$owo_deps" | grep -vE '^[[:space:]]*depends_on[[:space:]]+formula:[[:space:]]*"owo-workshop/owo/owo"[[:space:]]*$' || true)"
     else
