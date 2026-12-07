@@ -33,15 +33,47 @@ ok() {
 check_ruby_policy() {
   local file="$1"
   local kind="$2" # formula | cask | cask-template
+  local token
+  token="$(basename -- "$file" .rb)"
 
   # 1. Must declare Apple Silicon arm64-only requirement
   if ! grep -qE '^[[:space:]]*depends_on[[:space:]]+arch:[[:space:]]*:arm64([[:space:]]|$)' "$file"; then
     fail "${file}: missing required 'depends_on arch: :arm64'"
   fi
 
-  # 2. Must NOT force transitive dependencies on any other OwO product
-  if grep -qE '^[[:space:]]*depends_on[[:space:]]+(cask:|formula:)?[[:space:]]*"(owo-|owo")' "$file"; then
-    fail "${file}: forbidden forced transitive dependency on another OwO product"
+  # 2a. Mandatory Shared Runtime Core Rule: product formulae (other than owo / owo-mcp)
+  #     and casks must declare the lightweight owo runtime core dependency.
+  if [ "$kind" = "formula" ]; then
+    case "$token" in
+      owo|owo-mcp)
+        ;;
+      *)
+        if ! grep -qE '^[[:space:]]*depends_on[[:space:]]+"(owo-workshop/tap/)?owo"[[:space:]]*$' "$file"; then
+          fail "${file}: missing required shared runtime core dependency ('depends_on \"owo\"' or 'depends_on \"owo-workshop/tap/owo\"')"
+        fi
+        ;;
+    esac
+  else
+    if ! grep -qE '^[[:space:]]*depends_on[[:space:]]+formula:[[:space:]]*"owo-workshop/tap/owo"[[:space:]]*$' "$file"; then
+      fail "${file}: missing required shared runtime core dependency ('depends_on formula: \"owo-workshop/tap/owo\"')"
+    fi
+  fi
+
+  # 2b. Zero forced sibling installs: reject any OwO dependency other than the shared owo core.
+  local owo_deps=""
+  local bad_deps=""
+  owo_deps="$(grep -E '^[[:space:]]*depends_on[[:space:]]+.*["'\'']([^"'\'']*/)?(owo(-|["'\''])|control-panel["'\''])' "$file" || true)"
+  if [ -n "$owo_deps" ]; then
+    if [ "$kind" = "formula" ] && [ "$token" != "owo" ]; then
+      bad_deps="$(printf '%s\n' "$owo_deps" | grep -vE '^[[:space:]]*depends_on[[:space:]]+"(owo-workshop/tap/)?owo"[[:space:]]*$' || true)"
+    elif [ "$kind" = "cask" ] || [ "$kind" = "cask-template" ]; then
+      bad_deps="$(printf '%s\n' "$owo_deps" | grep -vE '^[[:space:]]*depends_on[[:space:]]+formula:[[:space:]]*"owo-workshop/tap/owo"[[:space:]]*$' || true)"
+    else
+      bad_deps="$owo_deps"
+    fi
+    if [ -n "$bad_deps" ]; then
+      fail "${file}: forbidden forced sibling OwO product dependency"
+    fi
   fi
 
   # 3. Must NOT contain preflight/postflight blocks

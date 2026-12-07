@@ -4,7 +4,7 @@ Official Apple Silicon (`arm64`) Homebrew tap for **The OwO Line** (`OwO-Worksho
 
 Every Formula and Cask in this tap follows the non-negotiable guarantees in [`.owo-spec/CHARTER.md`](.owo-spec/CHARTER.md):
 
-- **100% à-la-carte & standalone:** Zero forced transitive dependencies between OwO products (`brew install` of one product never pulls in another).
+- **Mandatory Shared Runtime Core + zero forced sibling installs:** Under the Mandatory Shared Runtime Core Rule, every OwO product Formula (`depends_on "owo-workshop/tap/owo"`) and Cask (`depends_on formula: "owo-workshop/tap/owo"`) depends on the lightweight `owo` runtime core (`Formula/owo.rb`) so `owo ui <product>`, `owo config`, `owo mcp`, and Micro-Approval Cards always work out of the box, while every other OwO product stays 100% à-la-carte with zero forced sibling installs.
 - **Apple Silicon M-series (`arm64`) only:** Every Formula and Cask explicitly declares `depends_on arch: :arm64` (`aarch64-apple-darwin`). Intel (`x86_64`) and universal fat binaries are out of scope.
 - **Zero-network runtime:** Installed OwO binaries and core `.app` bundles initiate zero telemetry, zero update checks, and zero background network connections.
 - **Zero silent mutation:** Installing or upgrading never modifies `~/.claude`, `~/.codex`, `~/.gemini`, `~/.zshrc`, or `$OWO_HOME`. Any workspace setup requires an explicit user-run command (e.g. `owo-harness-init`).
@@ -72,7 +72,7 @@ When a product repository tags and publishes a signed, notarized `arm64` `.dmg` 
 - `--cask` is valid kebab-case and has a live Cask or template
 - `--version` is strict semver without a leading `v`
 - `--sha256` is 64 lowercase hex characters (never `:no_check`)
-- The rendered Cask passes `ruby -c`, declares `depends_on arch: :arm64`, has zero transitive `owo-*` dependencies, has zero `preflight`/`postflight` hooks, and defines both `uninstall` and `zap trash:`.
+- The rendered Cask passes `ruby -c`, declares `depends_on arch: :arm64` and `depends_on formula: "owo-workshop/tap/owo"`, has zero forced sibling `owo-*` dependencies, has zero `preflight`/`postflight` hooks, and defines both `uninstall` and `zap trash:`.
 
 ---
 
@@ -98,7 +98,7 @@ For `owo-speak`, encrypted transcripts use a device-only macOS Keychain key (`kS
 CI runs on Apple Silicon (`macos-15`) and enforces:
 1. `.owo-spec/` zero-drift check via `OwO-Workshop/.github/.github/workflows/check-owo-spec.yml@main`
 2. Unit tests for `scripts/bump-cask.sh` (`scripts/test-bump-cask.sh`)
-3. Tap security & policy audit (`scripts/audit-tap.sh`): `ruby -c`, `depends_on arch: :arm64`, zero transitive `owo-*` deps, zero `postflight` / agent-home mutations, verbatim governance files, and `ADR-0002` privacy leak gate (`0` hits)
+3. Tap security & policy audit (`scripts/audit-tap.sh`): `ruby -c`, `depends_on arch: :arm64`, Mandatory Shared Runtime Core (`depends_on "owo"` / `depends_on formula: "owo-workshop/tap/owo"`) with zero forced sibling `owo-*` deps, zero `postflight` / agent-home mutations, verbatim governance files, and `ADR-0002` privacy leak gate (`0` hits)
 4. `brew style` and `brew audit` on the tap plus `brew style` on all rendered Cask templates
 5. End-to-end `brew install` + `brew test` smoke check on `owo-harness`
 

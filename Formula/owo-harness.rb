@@ -9,6 +9,7 @@ class OwoHarness < Formula
 
   depends_on arch: :arm64
   depends_on :macos
+  depends_on "owo-workshop/tap/owo"
 
   def install
     pkgshare.install "CONTRIBUTING.md",

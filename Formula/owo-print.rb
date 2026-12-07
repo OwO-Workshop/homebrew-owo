@@ -10,6 +10,7 @@ class OwoPrint < Formula
   depends_on "rust" => :build
   depends_on arch: :arm64
   depends_on :macos
+  depends_on "owo-workshop/tap/owo"
 
   def install
     ENV.append "RUSTFLAGS", "-C target-cpu=apple-m1"
@@ -18,7 +19,7 @@ class OwoPrint < Formula
 
   def caveats
     <<~EOS
-      `owo-print` runs standalone with zero forced transitive dependencies, zero cloud or
+      `owo-print` runs with zero forced sibling installs, zero cloud or
       internet connections (printer traffic stays on your pinned LAN IPs), and never
       modifies ~/.claude, ~/.codex, ~/.gemini, or your shell rc files automatically.
 
@@ -29,7 +30,7 @@ class OwoPrint < Formula
         owo-print queue list
         owo-print mcp
 
-      With `owo` installed, `owo ui print` opens the dashboard once owo-control ships it.
+      Run `owo ui print` to open the dashboard once owo-control ships it.
     EOS
   end
 

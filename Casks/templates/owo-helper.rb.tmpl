@@ -10,6 +10,7 @@ cask "owo-helper" do
   homepage "https://github.com/OwO-Workshop/owo-hardware"
 
   depends_on arch: :arm64
+  depends_on formula: "owo-workshop/tap/owo"
   depends_on macos: :ventura
 
   app "OwO Helper.app"
@@ -24,7 +25,7 @@ cask "owo-helper" do
   ]
 
   caveats <<~EOS
-    OwO Helper runs standalone with zero network access and requires explicit
-    macOS Accessibility approval for global F13/F16-F18 hotkeys.
+    OwO Helper runs with zero forced sibling installs, zero network access, and
+    requires explicit macOS Accessibility approval for global F13/F16-F18 hotkeys.
   EOS
 end
