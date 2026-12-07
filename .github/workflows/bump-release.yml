@@ -1,0 +1,241 @@
+name: Bump Verified Release
+
+on:
+  repository_dispatch:
+    types: [bump-release]
+  workflow_dispatch:
+    inputs:
+      repo:
+        description: 'OwO-Workshop repository name (e.g. owo-control, owo-print, owo-mux)'
+        required: true
+        type: string
+      tag:
+        description: 'Release Git tag (e.g. v0.2.0 or companions-v0.3.0)'
+        required: true
+        type: string
+      artifact:
+        description: 'Release asset filename (e.g. owo-0.2.0-aarch64-apple-darwin.tar.gz)'
+        required: true
+        type: string
+      sha256:
+        description: 'Lowercase 64-char SHA-256 hex digest from SHA256SUMS.txt'
+        required: true
+        type: string
+      kind:
+        description: 'Tap target kind'
+        required: true
+        type: choice
+        options:
+          - formula
+          - cask
+      target:
+        description: 'Optional Formula/Cask token if different from repo (e.g. owo for owo-control)'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bump-release-${{ github.event.client_payload.repo || inputs.repo }}-${{ github.event.client_payload.target || inputs.target || github.event.client_payload.artifact || inputs.artifact }}-${{ github.event.client_payload.tag || inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  bump:
+    name: Verify Release & Open Tap Bump PR
+    runs-on: macos-15
+    permissions:
+      contents: write
+      pull-requests: write
+      attestations: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+      HOMEBREW_NO_ENV_HINTS: "1"
+      INPUT_REPO: ${{ github.event.client_payload.repo || inputs.repo }}
+      INPUT_TAG: ${{ github.event.client_payload.tag || inputs.tag }}
+      INPUT_ARTIFACT: ${{ github.event.client_payload.artifact || inputs.artifact }}
+      INPUT_SHA256: ${{ github.event.client_payload.sha256 || inputs.sha256 }}
+      INPUT_KIND: ${{ github.event.client_payload.kind || inputs.kind }}
+      INPUT_TARGET: ${{ github.event.client_payload.target || inputs.target }}
+    steps:
+      - name: Checkout homebrew-owo
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Validate inputs and derive target/version
+        id: meta
+        run: |
+          set -euo pipefail
+          for val in "$INPUT_REPO" "$INPUT_TAG" "$INPUT_ARTIFACT" "$INPUT_SHA256" "$INPUT_KIND" "$INPUT_TARGET"; do
+            case "$val" in
+              *$'\n'*|*$'\r'*)
+                printf 'Multiline input is not allowed\n' >&2
+                exit 1
+                ;;
+            esac
+          done
+          if ! printf '%s\n' "$INPUT_REPO" | grep -qE '^[a-z0-9][a-z0-9-]*$'; then
+            printf 'Invalid repo: %s\n' "$INPUT_REPO" >&2
+            exit 1
+          fi
+          if ! printf '%s\n' "$INPUT_TAG" | grep -qE '^([a-z0-9-]+-)?v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
+            printf 'Invalid tag: %s\n' "$INPUT_TAG" >&2
+            exit 1
+          fi
+          if ! printf '%s\n' "$INPUT_ARTIFACT" | grep -qE '^[A-Za-z0-9][A-Za-z0-9._-]*$'; then
+            printf 'Invalid artifact: %s\n' "$INPUT_ARTIFACT" >&2
+            exit 1
+          fi
+          if ! printf '%s\n' "$INPUT_SHA256" | grep -qE '^[0-9a-f]{64}$'; then
+            printf 'Invalid sha256: %s\n' "$INPUT_SHA256" >&2
+            exit 1
+          fi
+          case "$INPUT_KIND" in
+            formula|cask) ;;
+            *)
+              printf 'Invalid kind (expected formula or cask): %s\n' "$INPUT_KIND" >&2
+              exit 1
+              ;;
+          esac
+
+          TARGET="$INPUT_TARGET"
+          if [ -z "$TARGET" ]; then
+            if [ "$INPUT_REPO" = "owo-control" ]; then
+              TARGET="owo"
+            else
+              TARGET="$INPUT_REPO"
+            fi
+          fi
+          if ! printf '%s\n' "$TARGET" | grep -qE '^[a-z0-9]+(-[a-z0-9]+)*$'; then
+            printf 'Invalid target: %s\n' "$TARGET" >&2
+            exit 1
+          fi
+
+          VERSION="$(printf '%s\n' "$INPUT_TAG" | sed -E 's/^([a-z0-9-]+-)?v//')"
+          RELEASE_URL="https://github.com/OwO-Workshop/${INPUT_REPO}/releases/download/${INPUT_TAG}/${INPUT_ARTIFACT}"
+          BRANCH="bump/${INPUT_KIND}-${TARGET}-${INPUT_TAG}"
+
+          {
+            printf 'target=%s\n' "$TARGET"
+            printf 'version=%s\n' "$VERSION"
+            printf 'release_url=%s\n' "$RELEASE_URL"
+            printf 'branch=%s\n' "$BRANCH"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Download release asset, SHA256SUMS.txt, and Sigstore bundles
+        run: |
+          set -euo pipefail
+          DL_DIR="${RUNNER_TEMP}/verified-release"
+          rm -rf -- "$DL_DIR"
+          mkdir -p -- "$DL_DIR"
+          gh release download "$INPUT_TAG" \
+            --repo "OwO-Workshop/${INPUT_REPO}" \
+            --dir "$DL_DIR" \
+            --pattern="${INPUT_ARTIFACT}" \
+            --pattern="SHA256SUMS.txt" \
+            --pattern="${INPUT_ARTIFACT}.sigstore.json" \
+            --pattern="SHA256SUMS.txt.sigstore.json"
+
+      - name: Verify SHA-256 and SLSA build provenance (fail-closed)
+        run: |
+          set -euo pipefail
+          /bin/bash scripts/verify-release-artifact.sh \
+            --repo "$INPUT_REPO" \
+            --artifact "$INPUT_ARTIFACT" \
+            --sha256 "$INPUT_SHA256" \
+            --dir "${RUNNER_TEMP}/verified-release"
+
+      - name: Bump Formula or Cask
+        env:
+          TARGET: ${{ steps.meta.outputs.target }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          RELEASE_URL: ${{ steps.meta.outputs.release_url }}
+        run: |
+          set -euo pipefail
+          if [ "$INPUT_KIND" = "cask" ]; then
+            if [ "$INPUT_TAG" != "v${VERSION}" ]; then
+              printf 'Cask releases must use v<version> tags (got %s)\n' "$INPUT_TAG" >&2
+              exit 1
+            fi
+            /bin/bash scripts/bump-cask.sh \
+              --cask "$TARGET" \
+              --version "$VERSION" \
+              --sha256 "$INPUT_SHA256"
+            RENDERED_URL="$(ruby -e '
+              body = File.read(ARGV[0])
+              m = body.match(/^\s*url\s+"([^"]+)"\s*$/)
+              abort("missing url in cask") unless m
+              puts m[1].gsub("\#{version}", ARGV[1]).gsub("\#{arch}", "arm64")
+            ' "Casks/${TARGET}.rb" "$VERSION")"
+            if [ "$RENDERED_URL" != "$RELEASE_URL" ]; then
+              printf 'Cask URL mismatch: rendered %s != verified %s\n' "$RENDERED_URL" "$RELEASE_URL" >&2
+              exit 1
+            fi
+          else
+            /bin/bash scripts/bump-formula.sh \
+              --formula "$TARGET" \
+              --url "$RELEASE_URL" \
+              --version "$VERSION" \
+              --sha256 "$INPUT_SHA256"
+          fi
+
+      - name: Audit tap and check brew style
+        env:
+          OWO_TAP_AUDIT_TMPDIR: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          /bin/bash scripts/audit-tap.sh
+
+          TAP_PARENT="$(brew --repository)/Library/Taps/owo-workshop"
+          TAP_LINK="${TAP_PARENT}/homebrew-owo"
+          mkdir -p -- "$TAP_PARENT"
+          rm -rf -- "$TAP_LINK"
+          ln -s -- "$GITHUB_WORKSPACE" "$TAP_LINK"
+          if brew trust --help >/dev/null 2>&1; then
+            brew trust owo-workshop/owo
+          fi
+
+          brew style Formula/*.rb
+          shopt -s nullglob
+          LIVE_CASKS=(Casks/*.rb)
+          if [ "${#LIVE_CASKS[@]}" -gt 0 ]; then
+            brew style "${LIVE_CASKS[@]}"
+          fi
+          brew audit --tap owo-workshop/owo
+
+      - name: Open bump pull request
+        env:
+          TARGET: ${{ steps.meta.outputs.target }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          BRANCH: ${{ steps.meta.outputs.branch }}
+        run: |
+          set -euo pipefail
+          if [ -z "$(git status --porcelain -- Formula/ Casks/)" ]; then
+            printf 'No changes to commit for %s %s (%s)\n' "$INPUT_KIND" "$TARGET" "$INPUT_TAG"
+            exit 0
+          fi
+
+          if ! printf '%s\n' "$BRANCH" | grep -qE '^bump/(formula|cask)-[a-z0-9]+(-[a-z0-9]+)*-([a-z0-9-]+-)?v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
+            printf 'Refusing unexpected branch name: %s\n' "$BRANCH" >&2
+            exit 1
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin "$BRANCH" 2>/dev/null || true
+          git checkout -B "$BRANCH"
+          git add Formula/ Casks/
+          git commit -m "chore(${INPUT_KIND}): bump ${TARGET} to ${VERSION} (${INPUT_TAG})"
+          git push -u origin "$BRANCH" --force-with-lease
+
+          EXISTING_PR="$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number // empty')"
+          if [ -z "$EXISTING_PR" ]; then
+            PR_BODY="$(printf 'Automated verified release bump for `%s@%s`.\n\n- Artifact: `%s`\n- Verified SHA-256: `%s`\n- Verified via `shasum -a 256 -c`, offline `.sigstore.json` bundles, and `gh attestation verify --repo OwO-Workshop/%s`.\n' \
+              "OwO-Workshop/${INPUT_REPO}" "$INPUT_TAG" "$INPUT_ARTIFACT" "$INPUT_SHA256" "$INPUT_REPO")"
+            gh pr create \
+              --base main \
+              --head "$BRANCH" \
+              --title "chore(${INPUT_KIND}): bump ${TARGET} to ${VERSION}" \
+              --body "$PR_BODY"
+          fi
