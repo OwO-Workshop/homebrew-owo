@@ -22,9 +22,10 @@ class OwoSuiteHardware < Formula
   def caveats
     <<~EOS
       OwO Hardware Persona Suite installs the Apple Silicon host runtime core
-      (owo, which provides `owo ui hardware` and `owo-hw-broker`) for OwO Terminal
-      (ESP32-S3) and OwO Pad (RP2040) with zero network runtime and zero silent
-      mutation of ~/.claude, ~/.codex, ~/.gemini, or your shell rc files.
+      (owo, which hosts `owo ui hardware` and `owo-hw-broker` as owo-control
+      ships them) for OwO Terminal (ESP32-S3) and OwO Pad (RP2040) with zero
+      network runtime and zero silent mutation of ~/.claude, ~/.codex,
+      ~/.gemini, or your shell rc files.
 
       Run the Hardware MCP profile or open the local hardware configurator:
         owo mcp --profile hardware
