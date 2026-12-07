@@ -10,7 +10,7 @@ class OwoPrint < Formula
   depends_on "rust" => :build
   depends_on arch: :arm64
   depends_on :macos
-  depends_on "owo-workshop/tap/owo"
+  depends_on "owo-workshop/owo/owo"
 
   def install
     ENV.append "RUSTFLAGS", "-C target-cpu=apple-m1"

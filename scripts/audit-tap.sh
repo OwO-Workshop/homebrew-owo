@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Strict policy, syntax, security, and privacy audit for OwO-Workshop/homebrew-tap.
+# Strict policy, syntax, security, and privacy audit for OwO-Workshop/homebrew-owo.
 # Compatible with macOS /bin/bash 3.2; never uses /tmp or /private/tmp.
 set -euo pipefail
 
@@ -48,14 +48,14 @@ check_ruby_policy() {
       owo|owo-mcp)
         ;;
       *)
-        if ! grep -qE '^[[:space:]]*depends_on[[:space:]]+"(owo-workshop/tap/)?owo"[[:space:]]*$' "$file"; then
-          fail "${file}: missing required shared runtime core dependency ('depends_on \"owo\"' or 'depends_on \"owo-workshop/tap/owo\"')"
+        if ! grep -qE '^[[:space:]]*depends_on[[:space:]]+"(owo-workshop/owo/)?owo"[[:space:]]*$' "$file"; then
+          fail "${file}: missing required shared runtime core dependency ('depends_on \"owo\"' or 'depends_on \"owo-workshop/owo/owo\"')"
         fi
         ;;
     esac
   else
-    if ! grep -qE '^[[:space:]]*depends_on[[:space:]]+formula:[[:space:]]*"owo-workshop/tap/owo"[[:space:]]*$' "$file"; then
-      fail "${file}: missing required shared runtime core dependency ('depends_on formula: \"owo-workshop/tap/owo\"')"
+    if ! grep -qE '^[[:space:]]*depends_on[[:space:]]+formula:[[:space:]]*"owo-workshop/owo/owo"[[:space:]]*$' "$file"; then
+      fail "${file}: missing required shared runtime core dependency ('depends_on formula: \"owo-workshop/owo/owo\"')"
     fi
   fi
 
@@ -65,9 +65,9 @@ check_ruby_policy() {
   owo_deps="$(grep -E '^[[:space:]]*depends_on[[:space:]]+.*["'\'']([^"'\'']*/)?(owo(-|["'\''])|control-panel["'\''])' "$file" || true)"
   if [ -n "$owo_deps" ]; then
     if [ "$kind" = "formula" ] && [ "$token" != "owo" ]; then
-      bad_deps="$(printf '%s\n' "$owo_deps" | grep -vE '^[[:space:]]*depends_on[[:space:]]+"(owo-workshop/tap/)?owo"[[:space:]]*$' || true)"
+      bad_deps="$(printf '%s\n' "$owo_deps" | grep -vE '^[[:space:]]*depends_on[[:space:]]+"(owo-workshop/owo/)?owo"[[:space:]]*$' || true)"
     elif [ "$kind" = "cask" ] || [ "$kind" = "cask-template" ]; then
-      bad_deps="$(printf '%s\n' "$owo_deps" | grep -vE '^[[:space:]]*depends_on[[:space:]]+formula:[[:space:]]*"owo-workshop/tap/owo"[[:space:]]*$' || true)"
+      bad_deps="$(printf '%s\n' "$owo_deps" | grep -vE '^[[:space:]]*depends_on[[:space:]]+formula:[[:space:]]*"owo-workshop/owo/owo"[[:space:]]*$' || true)"
     else
       bad_deps="$owo_deps"
     fi

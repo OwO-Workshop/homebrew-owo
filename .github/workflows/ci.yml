@@ -26,7 +26,7 @@ jobs:
       HOMEBREW_NO_INSTALL_CLEANUP: "1"
       HOMEBREW_NO_ENV_HINTS: "1"
     steps:
-      - name: Checkout homebrew-tap
+      - name: Checkout homebrew-owo
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
@@ -48,16 +48,16 @@ jobs:
           OWO_TAP_AUDIT_TMPDIR: ${{ runner.temp }}
         run: /bin/bash scripts/audit-tap.sh
 
-      - name: Register local checkout as OwO-Workshop/tap and run brew style + brew audit
+      - name: Register local checkout as OwO-Workshop/owo and run brew style + brew audit
         run: |
           set -euo pipefail
           TAP_PARENT="$(brew --repository)/Library/Taps/owo-workshop"
-          TAP_LINK="${TAP_PARENT}/homebrew-tap"
+          TAP_LINK="${TAP_PARENT}/homebrew-owo"
           mkdir -p -- "$TAP_PARENT"
           rm -rf -- "$TAP_LINK"
           ln -s -- "$GITHUB_WORKSPACE" "$TAP_LINK"
           if brew trust --help >/dev/null 2>&1; then
-            brew trust owo-workshop/tap
+            brew trust owo-workshop/owo
           fi
 
           brew style Formula/*.rb
@@ -66,7 +66,7 @@ jobs:
           if [ "${#LIVE_CASKS[@]}" -gt 0 ]; then
             brew style "${LIVE_CASKS[@]}"
           fi
-          brew audit --tap owo-workshop/tap
+          brew audit --tap owo-workshop/owo
 
       - name: Validate rendered Cask templates against brew style
         run: |
@@ -89,6 +89,6 @@ jobs:
       - name: Smoke-install and test owo-harness formula end-to-end
         run: |
           set -euo pipefail
-          brew install --formula owo-workshop/tap/owo-harness
-          brew test owo-workshop/tap/owo-harness
-          brew uninstall --formula owo-workshop/tap/owo-harness
+          brew install --formula owo-workshop/owo/owo-harness
+          brew test owo-workshop/owo/owo-harness
+          brew uninstall --formula owo-workshop/owo/owo-harness
