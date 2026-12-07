@@ -1,19 +1,16 @@
 class OwoMaker < Formula
   desc "Apple Silicon local-only CAD, ECAD, Blender, and offline DFM CLI"
   homepage "https://github.com/OwO-Workshop/owo-maker"
-  url "https://github.com/OwO-Workshop/owo-maker/archive/refs/tags/v__VERSION__.tar.gz"
-  sha256 "__SHA256__"
+  url "https://github.com/OwO-Workshop/owo-maker/releases/download/v0.1.0/owo-maker-0.1.0-aarch64-apple-darwin.tar.gz"
+  sha256 "a162f476fc6cadb24d3f794c41fc96d12dc85ae68d9422ad9127bc3478ebbfe3"
   license "Apache-2.0"
-  head "https://github.com/OwO-Workshop/owo-maker.git", branch: "main"
 
-  depends_on "rust" => :build
   depends_on arch: :arm64
   depends_on :macos
   depends_on "owo-workshop/owo/owo"
 
   def install
-    ENV.append "RUSTFLAGS", "-C target-cpu=apple-m1"
-    system "cargo", "install", *std_cargo_args(path: "crates/owo-maker-cli")
+    bin.install "owo-maker"
   end
 
   def caveats
