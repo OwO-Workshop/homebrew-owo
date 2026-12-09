@@ -1,5 +1,5 @@
 class OwoMaker < Formula
-  desc "Apple Silicon local-only CAD, ECAD, Blender, and offline DFM CLI"
+  desc "Apple Silicon local-only CAD, ECAD, Blender, and offline DFM daemon"
   homepage "https://github.com/OwO-Workshop/owo-maker"
   url "https://github.com/OwO-Workshop/owo-maker/releases/download/v0.1.0/owo-maker-0.1.0-aarch64-apple-darwin.tar.gz"
   sha256 "a162f476fc6cadb24d3f794c41fc96d12dc85ae68d9422ad9127bc3478ebbfe3"
@@ -10,7 +10,7 @@ class OwoMaker < Formula
   depends_on "owo-workshop/owo/owo"
 
   def install
-    libexec.install "owo-maker"
+    libexec.install(File.exist?("libexec/owo-maker") ? "libexec/owo-maker" : "owo-maker")
     (pkgshare/"launchd/dev.constdecimalserrno.owo-maker.plist.tmpl").write <<~XML
       <?xml version="1.0" encoding="UTF-8"?>
       <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
@@ -24,10 +24,12 @@ class OwoMaker < Formula
           <string>#{opt_libexec}/owo-maker</string>
           <string>serve</string>
           <string>--launchd</string>
+          <string>--idle-timeout-secs</string>
+          <string>120</string>
         </array>
         <key>Sockets</key>
         <dict>
-          <key>OwoMakerSocket</key>
+          <key>OwoMakerControlSocket</key>
           <dict>
             <key>SockFamily</key>
             <string>Unix</string>
@@ -123,7 +125,7 @@ class OwoMaker < Formula
     assert_predicate libexec/"owo-maker", :executable?
     assert_match "arm64", shell_output("file #{libexec}/owo-maker")
     assert_match version.to_s, shell_output("#{libexec}/owo-maker --version")
-    assert_match "doctor", shell_output("#{libexec}/owo-maker --help")
+    assert_match "serve", shell_output("#{libexec}/owo-maker --help")
     assert_path_exists pkgshare/"launchd/dev.constdecimalserrno.owo-maker.plist.tmpl"
 
     assert_path_exists share/"owo/components/maker.json"

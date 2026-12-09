@@ -1,5 +1,5 @@
 class OwoPrint < Formula
-  desc "Apple Silicon LAN-only 3D printer CLI, owo-printd daemon, and MCP bridge"
+  desc "Apple Silicon LAN-only 3D printer daemon (owo-printd)"
   homepage "https://github.com/OwO-Workshop/owo-print"
   url "https://github.com/OwO-Workshop/owo-print/releases/download/v0.1.0/owo-print-0.1.0-aarch64-apple-darwin.tar.gz"
   sha256 "c7cf7650c4733e6eb6fd9a5ce5a3c73660888fe5adbdef2446136b0830be9c14"
@@ -10,7 +10,7 @@ class OwoPrint < Formula
   depends_on "owo-workshop/owo/owo"
 
   def install
-    libexec.install "owo-printd"
+    libexec.install(File.exist?("libexec/owo-printd") ? "libexec/owo-printd" : "owo-printd")
     (pkgshare/"launchd/dev.constdecimalserrno.owo-printd.plist.tmpl").write <<~XML
       <?xml version="1.0" encoding="UTF-8"?>
       <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
@@ -26,7 +26,7 @@ class OwoPrint < Formula
         </array>
         <key>Sockets</key>
         <dict>
-          <key>OwoPrintSocket</key>
+          <key>OwoPrintControlSocket</key>
           <dict>
             <key>SockFamily</key>
             <string>Unix</string>

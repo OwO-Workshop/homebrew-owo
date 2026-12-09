@@ -1265,6 +1265,138 @@ git -C "$TAP_CASK_NOCHECK" add .
 assert_fails "rejects live Cask with sha256 :no_check" \
   env OWO_TAP_AUDIT_TMPDIR="$TEST_WORK" /bin/bash "$AUDIT_SCRIPT" --tap-dir "$TAP_CASK_NOCHECK"
 
+# Test 36: Accepts Formula/owo.rb installing bin/owo (nested tarball layout) and still rejects bin/owod
+TAP_OWO_NESTED="${TEST_WORK}/tap-owo-nested-bin"
+setup_fixture_tap "$TAP_OWO_NESTED"
+ruby -e '
+  p = ARGV[0]
+  s = File.read(p)
+  s.sub!(/bin\.install "owo"/, "if File.exist?(\"bin/owo\")\n      bin.install \"bin/owo\"\n    else\n      bin.install \"owo\"\n    end")
+  File.write(p, s)
+' "${TAP_OWO_NESTED}/Formula/owo.rb"
+git -C "$TAP_OWO_NESTED" add .
+assert_passes "accepts Formula/owo.rb installing bin/owo from nested tarball" \
+  env OWO_TAP_AUDIT_TMPDIR="$TEST_WORK" /bin/bash "$AUDIT_SCRIPT" --tap-dir "$TAP_OWO_NESTED"
+
+TAP_OWO_BAD_NESTED="${TEST_WORK}/tap-owo-bad-nested-bin"
+setup_fixture_tap "$TAP_OWO_BAD_NESTED"
+ruby -e '
+  p = ARGV[0]
+  s = File.read(p)
+  s.sub!(/bin\.install "owo"/, "bin.install \"bin/owo\"\n    bin.install \"bin/owod\"")
+  File.write(p, s)
+' "${TAP_OWO_BAD_NESTED}/Formula/owo.rb"
+git -C "$TAP_OWO_BAD_NESTED" add .
+assert_fails "rejects Formula/owo.rb installing bin/owod into bin/" \
+  env OWO_TAP_AUDIT_TMPDIR="$TEST_WORK" /bin/bash "$AUDIT_SCRIPT" --tap-dir "$TAP_OWO_BAD_NESTED"
+
+# Test 37: Real Formula/{owo,owo-maker,owo-print}.rb support both nested libexec/bin and flat tarballs + canonical launchd keys
+assert_passes "real Formula/{owo,owo-maker,owo-print}.rb handle nested & flat tarball layouts and canonical launchd contracts" \
+  ruby -e '
+    require "fileutils"
+    require "pathname"
+
+    class MockDir
+      attr_reader :path, :installed
+      def initialize(path)
+        @path = Pathname.new(path)
+        @installed = []
+      end
+      def install(*args)
+        args.flatten.each do |src|
+          raise "missing source #{src}" unless File.exist?(src)
+          @installed << [src, File.basename(src)]
+        end
+      end
+      def /(sub)
+        MockFile.new(@path / sub)
+      end
+    end
+
+    class MockFile
+      attr_reader :path
+      def initialize(path)
+        @path = Pathname.new(path)
+      end
+      def write(content)
+        FileUtils.mkdir_p(@path.dirname)
+        File.write(@path, content)
+      end
+      def install(*args)
+        FileUtils.mkdir_p(@path)
+        args.flatten.each do |src|
+          raise "missing source #{src}" unless File.exist?(src)
+          FileUtils.cp(src, @path / File.basename(src))
+        end
+      end
+    end
+
+    class Formula
+      class << self
+        def desc(_ = nil); end
+        def homepage(_ = nil); end
+        def url(_ = nil); end
+        def sha256(_ = nil); end
+        def license(_ = nil); end
+        def depends_on(_ = nil); end
+        def test(&blk); @test_block = blk; end
+      end
+      attr_reader :bin, :libexec, :pkgshare, :share
+      def initialize(root)
+        @root = Pathname.new(root)
+        @bin = MockDir.new(@root / "bin")
+        @libexec = MockDir.new(@root / "libexec")
+        @pkgshare = MockDir.new(@root / "pkgshare")
+        @share = MockDir.new(@root / "share")
+      end
+      def opt_libexec; (@root / "opt_libexec").to_s; end
+      def opt_share; (@root / "opt_share").to_s; end
+    end
+
+    repo_root, work_root = ARGV
+    load File.join(repo_root, "Formula/owo.rb")
+    load File.join(repo_root, "Formula/owo-maker.rb")
+    load File.join(repo_root, "Formula/owo-print.rb")
+
+    cases = [
+      [Owo, "nested", %w[bin/owo libexec/owod libexec/owo-fetch libexec/owo-hw-broker], %w[owo], %w[owo-hw-broker owo-fetch owod]],
+      [Owo, "flat", %w[owo owod owo-fetch owo-hw-broker], %w[owo], %w[owo-hw-broker owo-fetch owod]],
+      [OwoMaker, "nested", %w[libexec/owo-maker], [], %w[owo-maker]],
+      [OwoMaker, "flat", %w[owo-maker], [], %w[owo-maker]],
+      [OwoPrint, "nested", %w[libexec/owo-printd], [], %w[owo-printd]],
+      [OwoPrint, "flat", %w[owo-printd], [], %w[owo-printd]],
+    ]
+
+    cases.each do |klass, layout, files, exp_bin, exp_libexec|
+      stage = File.join(work_root, "layout-#{klass.name}-#{layout}")
+      src_dir = File.join(stage, "src")
+      out_dir = File.join(stage, "out")
+      FileUtils.rm_rf(stage)
+      files.each do |rel|
+        full = File.join(src_dir, rel)
+        FileUtils.mkdir_p(File.dirname(full))
+        File.write(full, "#!/bin/sh\n")
+      end
+      inst = klass.new(out_dir)
+      Dir.chdir(src_dir) { inst.install }
+      got_bin = inst.bin.installed.map(&:last).sort
+      got_libexec = inst.libexec.installed.map(&:last).sort
+      raise "#{klass.name} (#{layout}) bin mismatch: got #{got_bin.inspect}, want #{exp_bin.sort.inspect}" unless got_bin == exp_bin.sort
+      raise "#{klass.name} (#{layout}) libexec mismatch: got #{got_libexec.inspect}, want #{exp_libexec.sort.inspect}" unless got_libexec == exp_libexec.sort
+
+      if klass == OwoMaker
+        plist = File.read(File.join(out_dir, "pkgshare/launchd/dev.constdecimalserrno.owo-maker.plist.tmpl"))
+        raise "OwoMaker plist missing OwoMakerControlSocket" unless plist.include?("<key>OwoMakerControlSocket</key>")
+        raise "OwoMaker plist still has OwoMakerSocket" if plist.include?("<key>OwoMakerSocket</key>")
+        raise "OwoMaker plist missing --idle-timeout-secs 120" unless plist.include?("<string>--idle-timeout-secs</string>") && plist.include?("<string>120</string>")
+      elsif klass == OwoPrint
+        plist = File.read(File.join(out_dir, "pkgshare/launchd/dev.constdecimalserrno.owo-printd.plist.tmpl"))
+        raise "OwoPrint plist missing OwoPrintControlSocket" unless plist.include?("<key>OwoPrintControlSocket</key>")
+        raise "OwoPrint plist still has OwoPrintSocket" if plist.include?("<key>OwoPrintSocket</key>")
+      end
+    end
+  ' "$REPO_ROOT" "$TEST_WORK"
+
 printf 'Summary: %d passed, %d failed\n' "$PASS_COUNT" "$FAIL_COUNT"
 if [ "$FAIL_COUNT" -ne 0 ]; then
   exit 1

@@ -1,6 +1,8 @@
 class OwoSuiteHardware < Formula
   desc "Apple Silicon OwO Hardware persona suite meta-formula"
   homepage "https://github.com/OwO-Workshop/homebrew-owo"
+  # Pre-v0.1.0 commit-SHA archive URL permitted by policies/release-and-versioning.md:37
+  # until OwO-Workshop/homebrew-owo publishes its first v* release tag.
   url "https://github.com/OwO-Workshop/homebrew-owo/archive/e6d73599a528e26804aed06e2c96ca3c2042fbb4.tar.gz"
   version "0.1.0"
   sha256 "9468e6253b0dd0b1fa02a9f6a8029a32669a4a8c2bdd27c44244f467ee3e73d2"

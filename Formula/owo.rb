@@ -9,9 +9,19 @@ class Owo < Formula
   depends_on :macos
 
   def install
-    bin.install "owo"
-    libexec.install "owo-hw-broker", "owo-fetch"
-    libexec.install "owod" if File.exist?("owod")
+    if File.exist?("bin/owo")
+      bin.install "bin/owo"
+    else
+      bin.install "owo"
+    end
+    %w[owo-hw-broker owo-fetch].each do |helper|
+      libexec.install(File.exist?("libexec/#{helper}") ? "libexec/#{helper}" : helper)
+    end
+    if File.exist?("libexec/owod")
+      libexec.install "libexec/owod"
+    elsif File.exist?("owod")
+      libexec.install "owod"
+    end
     (pkgshare/"launchd/dev.constdecimalserrno.owod.plist.tmpl").write <<~XML
       <?xml version="1.0" encoding="UTF-8"?>
       <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"

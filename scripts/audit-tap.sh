@@ -244,7 +244,7 @@ check_ruby_policy() {
 
         if token == "owo"
           if code_no_strings =~ /\bbin\s*(?:\.|\/)/
-            unless code =~ /^\s*bin\.install\s+"owo"\s*$/
+            unless code =~ /^\s*bin\.install\s+"(?:bin\/)?owo"\s*$/
               warn "#{path}:#{idx + 1}: Formula/owo.rb may only install \"owo\" into bin/ (found: #{code.strip})"
               exit 1
             end
