@@ -11,6 +11,50 @@ class OwoPrint < Formula
 
   def install
     libexec.install "owo-printd"
+    (pkgshare/"launchd/dev.constdecimalserrno.owo-printd.plist.tmpl").write <<~XML
+      <?xml version="1.0" encoding="UTF-8"?>
+      <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
+        "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+      <plist version="1.0">
+      <dict>
+        <key>Label</key>
+        <string>dev.constdecimalserrno.owo-printd</string>
+        <key>ProgramArguments</key>
+        <array>
+          <string>#{opt_libexec}/owo-printd</string>
+          <string>--launchd</string>
+        </array>
+        <key>Sockets</key>
+        <dict>
+          <key>OwoPrintSocket</key>
+          <dict>
+            <key>SockFamily</key>
+            <string>Unix</string>
+            <key>SockType</key>
+            <string>Stream</string>
+            <key>SockPathName</key>
+            <string>__OWO_RUNTIME_DIR__/print/control.sock</string>
+            <key>SockPathMode</key>
+            <integer>384</integer>
+          </dict>
+        </dict>
+        <key>RunAtLoad</key>
+        <false/>
+        <key>KeepAlive</key>
+        <false/>
+        <key>ProcessType</key>
+        <string>Standard</string>
+        <key>ExitTimeOut</key>
+        <integer>5</integer>
+        <key>ThrottleInterval</key>
+        <integer>1</integer>
+        <key>StandardOutPath</key>
+        <string>__OWO_LOG_DIR__/owo-printd.out.log</string>
+        <key>StandardErrorPath</key>
+        <string>__OWO_LOG_DIR__/owo-printd.err.log</string>
+      </dict>
+      </plist>
+    XML
   end
 
   def caveats
@@ -21,6 +65,14 @@ class OwoPrint < Formula
       ~/.gemini, or your shell rc files automatically.
 
       `owo-printd` is installed off PATH at #{opt_libexec}/owo-printd.
+      Its socket-activated launchd plist template (0% idle CPU/RAM,
+      SockPathMode=384) is staged at:
+        #{opt_pkgshare}/launchd/dev.constdecimalserrno.owo-printd.plist.tmpl
+
+      To opt in to launchd socket activation (never enabled silently on install):
+        owo daemon install print
+        brew services start owo-print
+
       Printer profiles live in ~/.config/owo/print.toml; printer access codes
       live only in the macOS Keychain, never in that file.
       Invoke OwO Print through the unified `owo` CLI or WebView:
@@ -30,9 +82,20 @@ class OwoPrint < Formula
     EOS
   end
 
+  service do
+    run [opt_libexec/"owo-printd", "--launchd"]
+    name macos: "dev.constdecimalserrno.owo-printd"
+    keep_alive false
+    run_at_load false
+    process_type :standard
+    throttle_interval 1
+    stop_timeout 5
+  end
+
   test do
     assert_path_exists libexec/"owo-printd"
     assert_predicate libexec/"owo-printd", :executable?
     assert_match "arm64", shell_output("file #{libexec}/owo-printd")
+    assert_path_exists pkgshare/"launchd/dev.constdecimalserrno.owo-printd.plist.tmpl"
   end
 end

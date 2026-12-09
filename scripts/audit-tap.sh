@@ -269,6 +269,221 @@ check_ruby_policy() {
       fail "${file}: forbidden top-level binary stanza in Cask (One-CLI PATH policy)"
     fi
   fi
+
+  # 7. Socket-activated launchd service block policy for daemon formulae
+  if [ "$kind" = "formula" ]; then
+    case "$token" in
+      owo|owo-print|owo-maker)
+        if ruby -e '
+          path = ARGV[0]
+          lines = File.readlines(path)
+          in_service = false
+          has_service = false
+          has_keep_alive_false = false
+          has_run_at_load_false = false
+          lines.each_with_index do |line, idx|
+            if line =~ /^\s*service\s+do\b/
+              in_service = true
+              has_service = true
+              next
+            end
+            if in_service && line =~ /^  end\s*$/
+              in_service = false
+              next
+            end
+            next unless in_service
+            code = line.sub(/\s+#.*$/, "")
+            if code =~ /\bkeep_alive\s+false\b/
+              has_keep_alive_false = true
+            elsif code =~ /\bkeep_alive\b/
+              warn "#{path}:#{idx + 1}: socket-activated daemon service must set keep_alive false (found: #{code.strip})"
+              exit 1
+            end
+            if code =~ /\brun_at_load\s+false\b/
+              has_run_at_load_false = true
+            elsif code =~ /\brun_at_load\b/
+              warn "#{path}:#{idx + 1}: socket-activated daemon service must set run_at_load false (found: #{code.strip})"
+              exit 1
+            end
+            if code =~ /\bopt_bin\b|\bbin\s*(?:\.|\/)/
+              warn "#{path}:#{idx + 1}: daemon service must point to opt_libexec, not bin/ (found: #{code.strip})"
+              exit 1
+            end
+          end
+          unless has_service
+            warn "#{path}: missing required socket-activated service do block"
+            exit 1
+          end
+          unless has_keep_alive_false
+            warn "#{path}: service do block must explicitly set keep_alive false"
+            exit 1
+          end
+          unless has_run_at_load_false
+            warn "#{path}: service do block must explicitly set run_at_load false"
+            exit 1
+          end
+        ' "$file"; then
+          :
+        else
+          fail "${file}: violates launchd socket-activated service block policy"
+        fi
+        ;;
+    esac
+  fi
+}
+
+check_launchd_plists() {
+  local plist_count=0
+  local seen_labels_file="${AUDIT_WORK}/seen-plist-labels.txt"
+  : > "$seen_labels_file"
+
+  # Extract inline <<~XML ... XML plist templates from live Formula/*.rb and
+  # collect any standalone *.plist / *.plist.tmpl files in the tap.
+  local plist_manifest="${AUDIT_WORK}/plist-manifest.tsv"
+  : > "$plist_manifest"
+
+  if [ -d "${TAP_DIR}/Formula" ]; then
+    ruby -e '
+      tap_dir, work_dir, manifest_path = ARGV
+      idx = 0
+      Dir.glob(File.join(tap_dir, "Formula", "*.rb")).sort.each do |f_path|
+        lines = File.readlines(f_path)
+        i = 0
+        while i < lines.length
+          if (m = lines[i].match(/<<[-~]?[\x27"]?(XML|PLIST)[\x27"]?/))
+            delim = m[1]
+            start_line = i + 1
+            buf = []
+            i += 1
+            while i < lines.length && lines[i].strip != delim
+              buf << lines[i]
+              i += 1
+            end
+            content = buf.join
+            if content.include?("<plist")
+              idx += 1
+              out_path = File.join(work_dir, "inline-#{idx}.plist")
+              rendered = content
+                .gsub(/#\{opt_libexec\}/, "/opt/homebrew/opt/owo/libexec")
+                .gsub(/__[A-Z0-9_]+__/, "/opt/homebrew/var/owo/placeholder")
+              File.write(out_path, rendered)
+              File.open(manifest_path, "a") { |mf| mf.puts("#{f_path}:#{start_line}\t#{out_path}") }
+            end
+          end
+          i += 1
+        end
+      end
+    ' "$TAP_DIR" "$AUDIT_WORK" "$plist_manifest"
+  fi
+
+  local standalone_idx=0
+  while IFS= read -r p_file; do
+    [ -z "$p_file" ] && continue
+    standalone_idx=$((standalone_idx + 1))
+    local rendered_standalone="${AUDIT_WORK}/standalone-${standalone_idx}.plist"
+    ruby -e '
+      src, dst = ARGV
+      content = File.read(src)
+      rendered = content
+        .gsub(/#\{opt_libexec\}/, "/opt/homebrew/opt/owo/libexec")
+        .gsub(/__[A-Z0-9_]+__/, "/opt/homebrew/var/owo/placeholder")
+      File.write(dst, rendered)
+    ' "$p_file" "$rendered_standalone"
+    printf '%s\t%s\n' "$p_file" "$rendered_standalone" >> "$plist_manifest"
+  done < <(find "$TAP_DIR" \
+    \( -path "${TAP_DIR}/.git" -o -path "${TAP_DIR}/.owo-spec" -o -path "${TAP_DIR}/.audit-tmp" -o -path "${TAP_DIR}/.test-tmp" \) -prune \
+    -o -type f \( -name '*.plist' -o -name '*.plist.tmpl' \) -print | LC_ALL=C sort)
+
+  while IFS=$'\t' read -r src_label rendered_path; do
+    [ -z "$src_label" ] && continue
+    plist_count=$((plist_count + 1))
+    if ! plutil -lint "$rendered_path" >/dev/null 2>&1; then
+      plutil -lint "$rendered_path" >&2 || true
+      fail "${src_label}: rendered launchd plist failed plutil -lint"
+      continue
+    fi
+    if ! ruby -rjson -e '
+      src_label, rendered_path, seen_file = ARGV
+      json_str = IO.popen(["plutil", "-convert", "json", "-o", "-", rendered_path], &:read)
+      unless $?.success?
+        warn "#{src_label}: plutil -convert json failed"
+        exit 1
+      end
+      data = JSON.parse(json_str)
+      label = data["Label"].to_s
+      File.open(seen_file, "a") { |sf| sf.puts(label) } unless label.empty?
+
+      sockets = data["Sockets"]
+      if sockets.is_a?(Hash)
+        sockets.each do |sock_name, sock_def|
+          next unless sock_def.is_a?(Hash)
+          mode = sock_def["SockPathMode"]
+          if mode == 600
+            warn "#{src_label} (#{label}/#{sock_name}): forbidden SockPathMode=600 (octal mistake; must be decimal 384 for 0o600)"
+            exit 1
+          end
+          if !mode.nil? && mode != 384
+            warn "#{src_label} (#{label}/#{sock_name}): SockPathMode must be decimal 384 (0o600), got #{mode.inspect}"
+            exit 1
+          end
+          if sock_def["SockFamily"] == "Unix"
+            if mode != 384
+              warn "#{src_label} (#{label}/#{sock_name}): Unix socket missing required SockPathMode=384"
+              exit 1
+            end
+            if sock_def["SockPathName"].to_s.empty?
+              warn "#{src_label} (#{label}/#{sock_name}): Unix socket missing SockPathName"
+              exit 1
+            end
+          end
+        end
+      end
+
+      daemon_labels = %w[
+        dev.constdecimalserrno.owod
+        dev.constdecimalserrno.owo-hw-broker
+        dev.constdecimalserrno.owo-printd
+        dev.constdecimalserrno.owo-maker
+      ]
+      if daemon_labels.include?(label)
+        if data["KeepAlive"] != false
+          warn "#{src_label} (#{label}): socket-activated daemon must set KeepAlive=false (got #{data["KeepAlive"].inspect})"
+          exit 1
+        end
+        if data["RunAtLoad"] != false
+          warn "#{src_label} (#{label}): socket-activated daemon must set RunAtLoad=false (got #{data["RunAtLoad"].inspect})"
+          exit 1
+        end
+        if !sockets.is_a?(Hash) || sockets.empty?
+          warn "#{src_label} (#{label}): socket-activated daemon plist must define Sockets"
+          exit 1
+        end
+      end
+    ' "$src_label" "$rendered_path" "$seen_labels_file"; then
+      fail "${src_label}: launchd plist policy check failed"
+    fi
+  done < "$plist_manifest"
+
+  # Ensure every present daemon formula stages its required plist template(s)
+  if [ -f "${TAP_DIR}/Formula/owo.rb" ]; then
+    for req_label in dev.constdecimalserrno.owod dev.constdecimalserrno.owo-hw-broker; do
+      if ! grep -qxF "$req_label" "$seen_labels_file"; then
+        fail "Formula/owo.rb: missing required launchd plist template for ${req_label}"
+      fi
+    done
+  fi
+  if [ -f "${TAP_DIR}/Formula/owo-print.rb" ]; then
+    if ! grep -qxF "dev.constdecimalserrno.owo-printd" "$seen_labels_file"; then
+      fail "Formula/owo-print.rb: missing required launchd plist template for dev.constdecimalserrno.owo-printd"
+    fi
+  fi
+  if [ -f "${TAP_DIR}/Formula/owo-maker.rb" ]; then
+    if ! grep -qxF "dev.constdecimalserrno.owo-maker" "$seen_labels_file"; then
+      fail "Formula/owo-maker.rb: missing required launchd plist template for dev.constdecimalserrno.owo-maker"
+    fi
+  fi
+
+  ok "plutil -lint & launchd policy checked ${plist_count} plist template(s)"
 }
 
 # 1. Check Bash 3.2 syntax on all scripts
@@ -300,6 +515,9 @@ if [ "$FORMULA_COUNT" -eq 0 ]; then
 else
   ok "ruby -c & policy checked ${FORMULA_COUNT} live Formula(e)"
 fi
+
+# 2b. Check launchd plist templates (inline in Formula/*.rb and standalone *.plist / *.plist.tmpl)
+check_launchd_plists
 
 # 3. Check live Casks/*.rb (if any are activated)
 LIVE_CASK_COUNT=0

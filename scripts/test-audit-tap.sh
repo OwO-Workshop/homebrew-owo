@@ -72,6 +72,109 @@ class Owo < Formula
     bin.install "owo"
     libexec.install "owo-hw-broker", "owo-fetch"
     libexec.install "owod" if File.exist?("owod")
+    (pkgshare/"launchd/dev.constdecimalserrno.owod.plist.tmpl").write <<~XML
+      <?xml version="1.0" encoding="UTF-8"?>
+      <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
+        "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+      <plist version="1.0">
+      <dict>
+        <key>Label</key>
+        <string>dev.constdecimalserrno.owod</string>
+        <key>ProgramArguments</key>
+        <array>
+          <string>#{opt_libexec}/owod</string>
+          <string>--launchd</string>
+          <string>--idle-timeout-secs</string>
+          <string>120</string>
+        </array>
+        <key>Sockets</key>
+        <dict>
+          <key>OwoCtlSocket</key>
+          <dict>
+            <key>SockFamily</key>
+            <string>Unix</string>
+            <key>SockType</key>
+            <string>Stream</string>
+            <key>SockPathName</key>
+            <string>__OWO_RUNTIME_DIR__/owod.sock</string>
+            <key>SockPathMode</key>
+            <integer>384</integer>
+          </dict>
+          <key>OwoUiSocket</key>
+          <dict>
+            <key>SockFamily</key>
+            <string>Unix</string>
+            <key>SockType</key>
+            <string>Stream</string>
+            <key>SockPathName</key>
+            <string>__OWO_RUNTIME_DIR__/ui.sock</string>
+            <key>SockPathMode</key>
+            <integer>384</integer>
+          </dict>
+        </dict>
+        <key>RunAtLoad</key>
+        <false/>
+        <key>KeepAlive</key>
+        <false/>
+        <key>ProcessType</key>
+        <string>Standard</string>
+        <key>ExitTimeOut</key>
+        <integer>5</integer>
+        <key>ThrottleInterval</key>
+        <integer>1</integer>
+      </dict>
+      </plist>
+    XML
+    (pkgshare/"launchd/dev.constdecimalserrno.owo-hw-broker.plist.tmpl").write <<~XML
+      <?xml version="1.0" encoding="UTF-8"?>
+      <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
+        "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+      <plist version="1.0">
+      <dict>
+        <key>Label</key>
+        <string>dev.constdecimalserrno.owo-hw-broker</string>
+        <key>ProgramArguments</key>
+        <array>
+          <string>#{opt_libexec}/owo-hw-broker</string>
+          <string>--launchd</string>
+        </array>
+        <key>Sockets</key>
+        <dict>
+          <key>OwoHwBrokerSocket</key>
+          <dict>
+            <key>SockFamily</key>
+            <string>Unix</string>
+            <key>SockType</key>
+            <string>Stream</string>
+            <key>SockPathName</key>
+            <string>__OWO_RUNTIME_DIR__/hardware/broker.sock</string>
+            <key>SockPathMode</key>
+            <integer>384</integer>
+          </dict>
+        </dict>
+        <key>RunAtLoad</key>
+        <false/>
+        <key>KeepAlive</key>
+        <false/>
+        <key>ProcessType</key>
+        <string>Standard</string>
+        <key>ExitTimeOut</key>
+        <integer>5</integer>
+        <key>ThrottleInterval</key>
+        <integer>1</integer>
+      </dict>
+      </plist>
+    XML
+  end
+
+  service do
+    run [opt_libexec/"owod", "--launchd", "--idle-timeout-secs", "120"]
+    name macos: "dev.constdecimalserrno.owod"
+    keep_alive false
+    run_at_load false
+    process_type :standard
+    throttle_interval 1
+    stop_timeout 5
   end
 
   def caveats
@@ -102,6 +205,56 @@ class OwoPrint < Formula
   def install
     # Not installed to bin/ — stays off PATH in libexec/
     libexec.install "bin/owo-printd"
+    (pkgshare/"launchd/dev.constdecimalserrno.owo-printd.plist.tmpl").write <<~XML
+      <?xml version="1.0" encoding="UTF-8"?>
+      <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
+        "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+      <plist version="1.0">
+      <dict>
+        <key>Label</key>
+        <string>dev.constdecimalserrno.owo-printd</string>
+        <key>ProgramArguments</key>
+        <array>
+          <string>#{opt_libexec}/owo-printd</string>
+          <string>--launchd</string>
+        </array>
+        <key>Sockets</key>
+        <dict>
+          <key>OwoPrintSocket</key>
+          <dict>
+            <key>SockFamily</key>
+            <string>Unix</string>
+            <key>SockType</key>
+            <string>Stream</string>
+            <key>SockPathName</key>
+            <string>__OWO_RUNTIME_DIR__/print/control.sock</string>
+            <key>SockPathMode</key>
+            <integer>384</integer>
+          </dict>
+        </dict>
+        <key>RunAtLoad</key>
+        <false/>
+        <key>KeepAlive</key>
+        <false/>
+        <key>ProcessType</key>
+        <string>Standard</string>
+        <key>ExitTimeOut</key>
+        <integer>5</integer>
+        <key>ThrottleInterval</key>
+        <integer>1</integer>
+      </dict>
+      </plist>
+    XML
+  end
+
+  service do
+    run [opt_libexec/"owo-printd", "--launchd"]
+    name macos: "dev.constdecimalserrno.owo-printd"
+    keep_alive false
+    run_at_load false
+    process_type :standard
+    throttle_interval 1
+    stop_timeout 5
   end
 
   def caveats
@@ -112,6 +265,79 @@ class OwoPrint < Formula
 
   test do
     assert_path_exists libexec/"owo-printd"
+  end
+end
+EOF
+
+  cat > "${dir}/Formula/owo-maker.rb" <<'EOF'
+class OwoMaker < Formula
+  desc "Apple Silicon local-only CAD, ECAD, Blender, and offline DFM daemon"
+  homepage "https://github.com/OwO-Workshop/owo-maker"
+  url "https://github.com/OwO-Workshop/owo-maker/releases/download/v0.1.0/owo-maker-0.1.0-aarch64-apple-darwin.tar.gz"
+  sha256 "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  license "Apache-2.0"
+
+  depends_on arch: :arm64
+  depends_on :macos
+  depends_on "owo-workshop/owo/owo"
+
+  def install
+    libexec.install "owo-maker"
+    (pkgshare/"launchd/dev.constdecimalserrno.owo-maker.plist.tmpl").write <<~XML
+      <?xml version="1.0" encoding="UTF-8"?>
+      <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
+        "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+      <plist version="1.0">
+      <dict>
+        <key>Label</key>
+        <string>dev.constdecimalserrno.owo-maker</string>
+        <key>ProgramArguments</key>
+        <array>
+          <string>#{opt_libexec}/owo-maker</string>
+          <string>serve</string>
+          <string>--launchd</string>
+        </array>
+        <key>Sockets</key>
+        <dict>
+          <key>OwoMakerSocket</key>
+          <dict>
+            <key>SockFamily</key>
+            <string>Unix</string>
+            <key>SockType</key>
+            <string>Stream</string>
+            <key>SockPathName</key>
+            <string>__OWO_RUNTIME_DIR__/maker/control.sock</string>
+            <key>SockPathMode</key>
+            <integer>384</integer>
+          </dict>
+        </dict>
+        <key>RunAtLoad</key>
+        <false/>
+        <key>KeepAlive</key>
+        <false/>
+        <key>ProcessType</key>
+        <string>Standard</string>
+        <key>ExitTimeOut</key>
+        <integer>5</integer>
+        <key>ThrottleInterval</key>
+        <integer>1</integer>
+      </dict>
+      </plist>
+    XML
+  end
+
+  service do
+    run [opt_libexec/"owo-maker", "serve", "--launchd"]
+    name macos: "dev.constdecimalserrno.owo-maker"
+    keep_alive false
+    run_at_load false
+    process_type :standard
+    throttle_interval 1
+    stop_timeout 5
+  end
+
+  test do
+    assert_path_exists libexec/"owo-maker"
   end
 end
 EOF
@@ -382,6 +608,119 @@ EOF
 git -C "$TAP_CASK_LIVE" add .
 assert_fails "rejects live Cask declaring a binary stanza even after caveats heredoc" \
   env OWO_TAP_AUDIT_TMPDIR="$TEST_WORK" /bin/bash "$AUDIT_SCRIPT" --tap-dir "$TAP_CASK_LIVE"
+
+# Test 12: Rejects inline plist template with SockPathMode = 600 (octal mistake)
+TAP_MODE600="${TEST_WORK}/tap-sockpathmode-600"
+setup_fixture_tap "$TAP_MODE600"
+sed -i '' 's/<integer>384<\/integer>/<integer>600<\/integer>/' "${TAP_MODE600}/Formula/owo-print.rb"
+git -C "$TAP_MODE600" add .
+assert_fails "rejects inline plist template with SockPathMode = 600" \
+  env OWO_TAP_AUDIT_TMPDIR="$TEST_WORK" /bin/bash "$AUDIT_SCRIPT" --tap-dir "$TAP_MODE600"
+
+# Test 13: Rejects standalone .plist.tmpl with SockPathMode = 600
+TAP_STANDALONE_600="${TEST_WORK}/tap-standalone-sockpathmode-600"
+setup_fixture_tap "$TAP_STANDALONE_600"
+mkdir -p -- "${TAP_STANDALONE_600}/launchd"
+cat > "${TAP_STANDALONE_600}/launchd/dev.constdecimalserrno.owo-extra.plist.tmpl" <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
+  "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>dev.constdecimalserrno.owo-extra</string>
+  <key>Sockets</key>
+  <dict>
+    <key>ExtraSocket</key>
+    <dict>
+      <key>SockFamily</key>
+      <string>Unix</string>
+      <key>SockType</key>
+      <string>Stream</string>
+      <key>SockPathName</key>
+      <string>__OWO_RUNTIME_DIR__/extra.sock</string>
+      <key>SockPathMode</key>
+      <integer>600</integer>
+    </dict>
+  </dict>
+  <key>RunAtLoad</key>
+  <false/>
+  <key>KeepAlive</key>
+  <false/>
+</dict>
+</plist>
+EOF
+git -C "$TAP_STANDALONE_600" add .
+assert_fails "rejects standalone .plist.tmpl with SockPathMode = 600" \
+  env OWO_TAP_AUDIT_TMPDIR="$TEST_WORK" /bin/bash "$AUDIT_SCRIPT" --tap-dir "$TAP_STANDALONE_600"
+
+# Test 14: Rejects KeepAlive = true in daemon plist template
+TAP_KA_PLIST="${TEST_WORK}/tap-keepalive-plist"
+setup_fixture_tap "$TAP_KA_PLIST"
+ruby -i -e 's = ARGF.read; puts s.sub(%r{<key>KeepAlive</key>\s*<false/>}, "<key>KeepAlive</key>\n        <true/>")' "${TAP_KA_PLIST}/Formula/owo-maker.rb"
+git -C "$TAP_KA_PLIST" add .
+assert_fails "rejects KeepAlive = true in daemon plist template" \
+  env OWO_TAP_AUDIT_TMPDIR="$TEST_WORK" /bin/bash "$AUDIT_SCRIPT" --tap-dir "$TAP_KA_PLIST"
+
+# Test 15: Rejects keep_alive true in service do block
+TAP_KA_SVC="${TEST_WORK}/tap-keepalive-service"
+setup_fixture_tap "$TAP_KA_SVC"
+sed -i '' 's/keep_alive false/keep_alive true/' "${TAP_KA_SVC}/Formula/owo-print.rb"
+git -C "$TAP_KA_SVC" add .
+assert_fails "rejects keep_alive true in service do block" \
+  env OWO_TAP_AUDIT_TMPDIR="$TEST_WORK" /bin/bash "$AUDIT_SCRIPT" --tap-dir "$TAP_KA_SVC"
+
+# Test 16: Rejects RunAtLoad = true in daemon plist template
+TAP_RAL_PLIST="${TEST_WORK}/tap-runatload-plist"
+setup_fixture_tap "$TAP_RAL_PLIST"
+ruby -i -e 's = ARGF.read; puts s.sub(%r{<key>RunAtLoad</key>\s*<false/>}, "<key>RunAtLoad</key>\n        <true/>")' "${TAP_RAL_PLIST}/Formula/owo.rb"
+git -C "$TAP_RAL_PLIST" add .
+assert_fails "rejects RunAtLoad = true in daemon plist template" \
+  env OWO_TAP_AUDIT_TMPDIR="$TEST_WORK" /bin/bash "$AUDIT_SCRIPT" --tap-dir "$TAP_RAL_PLIST"
+
+# Test 17: Rejects invalid XML plist via plutil -lint
+TAP_BAD_XML="${TEST_WORK}/tap-invalid-plist-xml"
+setup_fixture_tap "$TAP_BAD_XML"
+sed -i '' 's/<\/plist>/<\/dict>/' "${TAP_BAD_XML}/Formula/owo-maker.rb"
+git -C "$TAP_BAD_XML" add .
+assert_fails "rejects invalid XML plist via plutil -lint" \
+  env OWO_TAP_AUDIT_TMPDIR="$TEST_WORK" /bin/bash "$AUDIT_SCRIPT" --tap-dir "$TAP_BAD_XML"
+
+# Test 18: Continues rejecting preflight/postflight hooks
+TAP_POSTFLIGHT="${TEST_WORK}/tap-postflight"
+setup_fixture_tap "$TAP_POSTFLIGHT"
+cat > "${TAP_POSTFLIGHT}/Casks/owo-mux.rb" <<'EOF'
+cask "owo-mux" do
+  arch arm: "arm64"
+
+  version "0.1.0"
+  sha256 "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+  url "https://github.com/OwO-Workshop/owo-mux/releases/download/v#{version}/OwO-Mux-#{version}-#{arch}.dmg"
+  name "OwO Mux"
+  desc "Fixture live cask with forbidden postflight"
+  homepage "https://github.com/OwO-Workshop/owo-mux"
+
+  depends_on arch: :arm64
+  depends_on formula: "owo-workshop/owo/owo"
+  depends_on macos: :ventura
+
+  app "OwO Mux.app"
+
+  postflight do
+    system_command "/bin/launchctl", args: ["bootstrap", "gui/501"]
+  end
+
+  uninstall quit: "dev.constdecimalserrno.owo-mux"
+
+  zap trash: [
+    "~/Library/Application Support/owo-mux",
+  ]
+end
+EOF
+git -C "$TAP_POSTFLIGHT" add .
+assert_fails "continues rejecting preflight/postflight hooks" \
+  env OWO_TAP_AUDIT_TMPDIR="$TEST_WORK" /bin/bash "$AUDIT_SCRIPT" --tap-dir "$TAP_POSTFLIGHT"
 
 printf 'Summary: %d passed, %d failed\n' "$PASS_COUNT" "$FAIL_COUNT"
 if [ "$FAIL_COUNT" -ne 0 ]; then
