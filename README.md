@@ -146,7 +146,7 @@ brew uninstall --cask owo-mux
 brew uninstall --cask --zap owo-mux
 ```
 
-For `owo-speak`, encrypted transcripts use a device-only macOS Keychain key (`kSecAttrAccessibleWhenUnlockedThisDeviceOnly`); delete the Keychain item first (or run `owo speak shred` once available) for crypto-shredding before zapping disk state.
+For `owo-speak`, encrypted transcripts use a device-only macOS Keychain key (`kSecAttrAccessibleWhenUnlockedThisDeviceOnly`); run `owo component uninstall owo-speak --purge-data` (or delete the OwO Speak Keychain item first before running `brew uninstall --cask --zap owo-speak`) for `SecItemDelete`-first crypto-shredding.
 
 ---
 

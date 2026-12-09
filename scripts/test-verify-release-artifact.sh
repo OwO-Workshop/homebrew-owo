@@ -160,6 +160,127 @@ assert_fails "fails closed on symlinked artifact file" \
   env PATH="${MOCK_PASS_BIN}:${PATH}" "$VERIFY_SCRIPT" \
   --repo "owo-control" --artifact "$ARTIFACT" --sha256 "$GOOD_SHA" --dir "$SYMLINK_DIR"
 
+# Helper to build a real ad-hoc signed .dmg fixture containing an .app bundle
+build_dmg_fixture() {
+  local out_dir="$1"
+  local dmg_name="$2"
+  local mode="$3" # valid | missing-manifest | invalid-manifest | tampered-manifest
+
+  local stage="${TEST_WORK}/dmg-stage-${mode}"
+  local app_dir="${stage}/OwO Mux.app"
+  mkdir -p -- "$out_dir" "${app_dir}/Contents/MacOS" "${app_dir}/Contents/Resources"
+
+  cat > "${app_dir}/Contents/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
+  "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleExecutable</key>
+  <string>owo-mux</string>
+  <key>CFBundleIdentifier</key>
+  <string>dev.constdecimalserrno.owo-mux</string>
+  <key>CFBundleName</key>
+  <string>OwO Mux</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+  <key>CFBundleShortVersionString</key>
+  <string>0.1.0</string>
+  <key>CFBundleVersion</key>
+  <string>1</string>
+</dict>
+</plist>
+PLIST
+
+  cp -- /usr/bin/true "${app_dir}/Contents/MacOS/owo-mux"
+  chmod 755 "${app_dir}/Contents/MacOS/owo-mux"
+
+  if [ "$mode" = "valid" ] || [ "$mode" = "tampered-manifest" ]; then
+    cat > "${app_dir}/Contents/Resources/owo-component.json" <<'JSON'
+{
+  "schema_version": 1,
+  "service_id": "mux",
+  "display_name": "OwO Mux",
+  "binary_path": "Contents/MacOS/owo-mux",
+  "config_file": "mux.toml",
+  "default_policy_tier": "read-only",
+  "purge_metadata": {
+    "runtime_dir": "mux",
+    "bundle_id": "dev.constdecimalserrno.owo-mux",
+    "tcc_reset": false
+  }
+}
+JSON
+  elif [ "$mode" = "invalid-manifest" ]; then
+    cat > "${app_dir}/Contents/Resources/owo-component.json" <<'JSON'
+{
+  "schema_version": 1,
+  "service_id": "owo",
+  "display_name": "OwO Mux",
+  "binary_path": "Contents/MacOS/owo-mux",
+  "default_policy_tier": "read-only",
+  "purge_metadata": { "runtime_dir": "mux" }
+}
+JSON
+  fi
+
+  codesign --force --deep --sign - "$app_dir" >/dev/null 2>&1
+
+  if [ "$mode" = "tampered-manifest" ]; then
+    printf '\n' >> "${app_dir}/Contents/Resources/owo-component.json"
+  fi
+
+  hdiutil create -quiet -volname "OwO Mux" -srcfolder "$stage" -ov -format UDZO "${out_dir}/${dmg_name}"
+  local dmg_sha
+  dmg_sha="$(shasum -a 256 "${out_dir}/${dmg_name}" | awk '{print $1}')"
+  printf '%s  %s\n' "$dmg_sha" "$dmg_name" > "${out_dir}/SHA256SUMS.txt"
+  printf '{"mediaType":"application/vnd.dev.sigstore.bundle+json;version=0.3"}\n' > "${out_dir}/${dmg_name}.sigstore.json"
+  printf '{"mediaType":"application/vnd.dev.sigstore.bundle+json;version=0.3"}\n' > "${out_dir}/SHA256SUMS.txt.sigstore.json"
+  printf '%s\n' "$dmg_sha"
+}
+
+DMG_NAME="OwO-Mux-0.1.0-arm64.dmg"
+
+# Test 9: --verify-cask-bundle passes on signed .dmg with valid Contents/Resources/owo-component.json
+DMG_VALID="${TEST_WORK}/dmg-valid"
+DMG_VALID_SHA="$(build_dmg_fixture "$DMG_VALID" "$DMG_NAME" "valid")"
+if env PATH="${MOCK_PASS_BIN}:${PATH}" "$VERIFY_SCRIPT" \
+  --repo "owo-mux" \
+  --artifact "$DMG_NAME" \
+  --sha256 "$DMG_VALID_SHA" \
+  --dir "$DMG_VALID" \
+  --verify-cask-bundle >/dev/null 2>&1; then
+  pass "--verify-cask-bundle verifies signed .dmg with valid Contents/Resources/owo-component.json"
+else
+  fail "--verify-cask-bundle rejected valid signed .dmg fixture"
+fi
+
+# Test 10: --verify-cask-bundle fails closed when Contents/Resources/owo-component.json is missing
+DMG_MISSING="${TEST_WORK}/dmg-missing"
+DMG_MISSING_SHA="$(build_dmg_fixture "$DMG_MISSING" "$DMG_NAME" "missing-manifest")"
+assert_fails "--verify-cask-bundle fails closed when owo-component.json is missing" \
+  env PATH="${MOCK_PASS_BIN}:${PATH}" "$VERIFY_SCRIPT" \
+  --repo "owo-mux" --artifact "$DMG_NAME" --sha256 "$DMG_MISSING_SHA" --dir "$DMG_MISSING" --verify-cask-bundle
+
+# Test 11: --verify-cask-bundle fails closed on invalid owo-component.json schema
+DMG_INVALID="${TEST_WORK}/dmg-invalid"
+DMG_INVALID_SHA="$(build_dmg_fixture "$DMG_INVALID" "$DMG_NAME" "invalid-manifest")"
+assert_fails "--verify-cask-bundle fails closed on non-conforming owo-component.json" \
+  env PATH="${MOCK_PASS_BIN}:${PATH}" "$VERIFY_SCRIPT" \
+  --repo "owo-mux" --artifact "$DMG_NAME" --sha256 "$DMG_INVALID_SHA" --dir "$DMG_INVALID" --verify-cask-bundle
+
+# Test 12: --verify-cask-bundle fails closed when owo-component.json is tampered post-signing
+DMG_TAMPERED="${TEST_WORK}/dmg-tampered"
+DMG_TAMPERED_SHA="$(build_dmg_fixture "$DMG_TAMPERED" "$DMG_NAME" "tampered-manifest")"
+assert_fails "--verify-cask-bundle fails closed when owo-component.json is tampered post-codesign" \
+  env PATH="${MOCK_PASS_BIN}:${PATH}" "$VERIFY_SCRIPT" \
+  --repo "owo-mux" --artifact "$DMG_NAME" --sha256 "$DMG_TAMPERED_SHA" --dir "$DMG_TAMPERED" --verify-cask-bundle
+
+# Test 13: --verify-cask-bundle fails closed when artifact is not a .dmg
+assert_fails "--verify-cask-bundle fails closed when artifact is not a .dmg" \
+  env PATH="${MOCK_PASS_BIN}:${PATH}" "$VERIFY_SCRIPT" \
+  --repo "owo-control" --artifact "$ARTIFACT" --sha256 "$GOOD_SHA" --dir "$FIXTURE" --verify-cask-bundle
+
 printf 'Summary: %d passed, %d failed\n' "$PASS_COUNT" "$FAIL_COUNT"
 if [ "$FAIL_COUNT" -ne 0 ]; then
   exit 1
