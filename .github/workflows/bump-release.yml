@@ -137,19 +137,28 @@ jobs:
             --pattern="${INPUT_ARTIFACT}.sigstore.json" \
             --pattern="SHA256SUMS.txt.sigstore.json"
 
-      - name: Verify SHA-256, SLSA build provenance, and Cask bundle signature (fail-closed)
+      - name: Verify SHA-256, SLSA build provenance, and artifact signatures (fail-closed)
+        env:
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
         run: |
           set -euo pipefail
           EXTRA_ARGS=()
           if [ "$INPUT_KIND" = "cask" ]; then
             EXTRA_ARGS+=(--verify-cask-bundle)
+          elif [ "$INPUT_KIND" = "formula" ]; then
+            EXTRA_ARGS+=(--verify-formula-archive)
           fi
-          /bin/bash scripts/verify-release-artifact.sh \
+          if [ -n "${APPLE_TEAM_ID:-}" ]; then
+            EXTRA_ARGS+=(--team-id "$APPLE_TEAM_ID")
+          fi
+          VERIFY_OUTPUT="$(/bin/bash scripts/verify-release-artifact.sh \
             --repo "$INPUT_REPO" \
             --artifact "$INPUT_ARTIFACT" \
             --sha256 "$INPUT_SHA256" \
             --dir "${RUNNER_TEMP}/verified-release" \
-            ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"}
+            ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"})"
+          printf '%s\n' "$VERIFY_OUTPUT"
+          printf '%s\n' "$VERIFY_OUTPUT" > "${RUNNER_TEMP}/verify-summary.txt"
 
       - name: Bump Formula or Cask
         env:
@@ -236,8 +245,9 @@ jobs:
 
           EXISTING_PR="$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number // empty')"
           if [ -z "$EXISTING_PR" ]; then
-            PR_BODY="$(printf 'Automated verified release bump for `%s@%s`.\n\n- Artifact: `%s`\n- Verified SHA-256: `%s`\n- Verified via `shasum -a 256 -c`, offline `.sigstore.json` bundles, and `gh attestation verify --repo OwO-Workshop/%s`.\n' \
-              "OwO-Workshop/${INPUT_REPO}" "$INPUT_TAG" "$INPUT_ARTIFACT" "$INPUT_SHA256" "$INPUT_REPO")"
+            VERIFY_SUMMARY="$(cat "${RUNNER_TEMP}/verify-summary.txt")"
+            PR_BODY="$(printf 'Automated verified release bump for `%s@%s`.\n\n- Artifact: `%s`\n- Verified SHA-256: `%s`\n- Verification result: `%s`\n' \
+              "OwO-Workshop/${INPUT_REPO}" "$INPUT_TAG" "$INPUT_ARTIFACT" "$INPUT_SHA256" "$VERIFY_SUMMARY")"
             gh pr create \
               --base main \
               --head "$BRANCH" \

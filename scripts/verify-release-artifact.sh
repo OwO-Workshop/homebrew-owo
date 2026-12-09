@@ -10,18 +10,25 @@ ARTIFACT=""
 SHA256=""
 WORK_DIR=""
 VERIFY_CASK_BUNDLE="0"
+VERIFY_FORMULA_ARCHIVE="0"
+TEAM_ID=""
 MOUNT_DIR=""
+EXTRACT_DIR=""
 
 cleanup() {
   if [ -n "${MOUNT_DIR:-}" ] && [ -d "$MOUNT_DIR" ]; then
     hdiutil detach -force "$MOUNT_DIR" >/dev/null 2>&1 || true
+  fi
+  if [ -n "${EXTRACT_DIR:-}" ] && [ -e "$EXTRACT_DIR" ]; then
+    chmod -R u+w -- "$EXTRACT_DIR" 2>/dev/null || true
+    rm -rf -- "$EXTRACT_DIR" 2>/dev/null || true
   fi
 }
 trap cleanup EXIT INT TERM
 
 usage() {
   cat <<'EOF'
-Usage: verify-release-artifact.sh --repo <repo> --artifact <file> --sha256 <64-hex> --dir <dir> [--verify-cask-bundle]
+Usage: verify-release-artifact.sh --repo <repo> --artifact <file> --sha256 <64-hex> --dir <dir> [--verify-cask-bundle | --verify-formula-archive] [--team-id <TEAM_ID>]
 
 Fails closed unless all of the following hold:
   1. <dir>/<artifact>, <dir>/SHA256SUMS.txt, <dir>/<artifact>.sigstore.json,
@@ -31,8 +38,16 @@ Fails closed unless all of the following hold:
   4. gh attestation verify --repo OwO-Workshop/<repo> passes for both
      <artifact> and SHA256SUMS.txt.
   5. When --verify-cask-bundle is set: <artifact> is a .dmg whose mounted
-     *.app bundle contains a valid Contents/Resources/owo-component.json and
-     passes codesign --verify --deep --strict.
+     *.app bundle contains a valid Contents/Resources/owo-component.json,
+     passes Developer ID Application signing + Hardened Runtime + secure
+     timestamp (+ --team-id if provided), spctl --assess, dual-stapled
+     notarization (xcrun stapler validate on .dmg and .app), and zero-network
+     entitlements lint on the .app bundle and nested Mach-O binaries.
+  6. When --verify-formula-archive is set: <artifact> is a .tar.gz whose
+     extracted Mach-O binaries are arm64, signed with Developer ID Application
+     + Hardened Runtime + secure timestamp (+ --team-id if provided), and pass
+     zero-network entitlements lint (with explicit policy exceptions only for
+     owo-fetch [network.client] and owo-printd [LAN peripheral]).
 EOF
 }
 
@@ -67,6 +82,15 @@ while [ "$#" -gt 0 ]; do
       VERIFY_CASK_BUNDLE="1"
       shift
       ;;
+    --verify-formula-archive)
+      VERIFY_FORMULA_ARCHIVE="1"
+      shift
+      ;;
+    --team-id)
+      [ "$#" -ge 2 ] || die "--team-id requires a value"
+      TEAM_ID="$2"
+      shift 2
+      ;;
     -h|--help)
       usage
       exit 0
@@ -96,6 +120,14 @@ reject_multiline "--repo" "$REPO"
 reject_multiline "--artifact" "$ARTIFACT"
 reject_multiline "--sha256" "$SHA256"
 reject_multiline "--dir" "$WORK_DIR"
+reject_multiline "--team-id" "$TEAM_ID"
+
+if [ "$VERIFY_CASK_BUNDLE" = "1" ] && [ "$VERIFY_FORMULA_ARCHIVE" = "1" ]; then
+  die "--verify-cask-bundle and --verify-formula-archive are mutually exclusive"
+fi
+if [ -n "$TEAM_ID" ] && ! grep -qE '^[A-Z0-9]{10}$' <<< "$TEAM_ID"; then
+  die "invalid --team-id '${TEAM_ID}' (expected 10 uppercase alphanumeric characters)"
+fi
 
 if ! grep -qE '^[a-z0-9][a-z0-9-]*$' <<< "$REPO"; then
   die "invalid --repo '${REPO}'"
@@ -154,6 +186,92 @@ gh attestation verify "$ARTIFACT_PATH" --repo "OwO-Workshop/${REPO}" --bundle "$
 gh attestation verify "$SUMS_PATH" --repo "OwO-Workshop/${REPO}" --bundle "$SUMS_BUNDLE" >/dev/null \
   || die "gh attestation verify failed for SHA256SUMS.txt (OwO-Workshop/${REPO})"
 
+# Verify Developer ID Application signature, Hardened Runtime, secure timestamp, and optional TeamIdentifier
+verify_developer_id_signature() {
+  local target="$1"
+  local mode="$2" # bundle | binary
+  local label
+  label="$(basename -- "$target")"
+
+  if [ "$mode" = "bundle" ]; then
+    codesign --verify --deep --strict "$target" >/dev/null 2>&1 \
+      || die "codesign --verify --deep --strict failed for ${label}"
+  else
+    codesign --verify --strict "$target" >/dev/null 2>&1 \
+      || die "codesign --verify --strict failed for ${label}"
+  fi
+
+  local sign_info
+  sign_info="$(codesign -dvv "$target" 2>&1)" \
+    || die "codesign -dvv failed for ${label}"
+
+  if grep -qE '^Signature=adhoc$' <<< "$sign_info"; then
+    die "ad-hoc signature rejected for ${label}"
+  fi
+  if ! grep -qE '^Authority=Developer ID Application: ' <<< "$sign_info"; then
+    die "missing Developer ID Application authority for ${label}"
+  fi
+  if ! grep -qE '^Authority=Developer ID Certification Authority$' <<< "$sign_info" \
+    || ! grep -qE '^Authority=Apple Root CA$' <<< "$sign_info"; then
+    die "missing Apple Developer ID certificate chain for ${label}"
+  fi
+  if ! grep -qE '^CodeDirectory .*flags=[^[:space:]]*runtime' <<< "$sign_info"; then
+    die "missing Hardened Runtime flag for ${label}"
+  fi
+  if ! grep -qE '^Timestamp=.+' <<< "$sign_info"; then
+    die "missing secure Timestamp for ${label}"
+  fi
+  if [ -n "$TEAM_ID" ]; then
+    if ! grep -qE "^TeamIdentifier=${TEAM_ID}$" <<< "$sign_info"; then
+      die "TeamIdentifier mismatch for ${label} (expected ${TEAM_ID})"
+    fi
+  fi
+}
+
+# Zero-network entitlements lint (policies/security.md:12-15)
+verify_zero_network_entitlements() {
+  local target="$1"
+  local allow_mode="$2" # none | client-only | lan-peripheral
+  local label
+  label="$(basename -- "$target")"
+
+  local entitlements
+  entitlements="$(codesign -d --entitlements - --xml "$target" 2>/dev/null)" \
+    || die "failed to inspect entitlements for ${label}"
+
+  case "$allow_mode" in
+    lan-peripheral)
+      return 0
+      ;;
+    client-only)
+      if grep -q 'com\.apple\.security\.network\.server' <<< "$entitlements"; then
+        die "forbidden com.apple.security.network.server entitlement in ${label}"
+      fi
+      ;;
+    none)
+      if grep -qE 'com\.apple\.security\.network\.(client|server)' <<< "$entitlements"; then
+        die "forbidden network entitlement in Zone B1 binary/bundle ${label}"
+      fi
+      ;;
+    *)
+      die "internal error: unknown entitlements allow_mode '${allow_mode}'"
+      ;;
+  esac
+}
+
+is_macho_file() {
+  local path="$1"
+  [ ! -L "$path" ] && [ -f "$path" ] || return 1
+  local desc
+  desc="$(file -b -- "$path" 2>/dev/null || true)"
+  case "$desc" in
+    *Mach-O*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+VERIFIED_CHECKS="SHA256SUMS.txt, shasum -a 256 -c, offline .sigstore.json bundles, gh attestation verify"
+
 if [ "$VERIFY_CASK_BUNDLE" = "1" ]; then
   case "$ARTIFACT" in
     *.dmg) ;;
@@ -165,6 +283,9 @@ if [ "$VERIFY_CASK_BUNDLE" = "1" ]; then
   command -v hdiutil >/dev/null 2>&1 || die "hdiutil is required for --verify-cask-bundle"
   command -v plutil >/dev/null 2>&1 || die "plutil is required for --verify-cask-bundle"
   command -v codesign >/dev/null 2>&1 || die "codesign is required for --verify-cask-bundle"
+  command -v spctl >/dev/null 2>&1 || die "spctl is required for --verify-cask-bundle"
+  command -v xcrun >/dev/null 2>&1 || die "xcrun is required for --verify-cask-bundle"
+  command -v file >/dev/null 2>&1 || die "file is required for --verify-cask-bundle"
   command -v ruby >/dev/null 2>&1 || die "ruby is required for --verify-cask-bundle"
 
   ATTACH_PLIST="$(hdiutil attach -nobrowse -readonly -plist "$ARTIFACT_PATH")" \
@@ -252,8 +373,113 @@ if [ "$VERIFY_CASK_BUNDLE" = "1" ]; then
     end
   ' "$MANIFEST_PATH" || die "owo-component.json schema validation failed in $(basename -- "$APP_BUNDLE")"
 
-  codesign --verify --deep --strict "$APP_BUNDLE" >/dev/null 2>&1 \
-    || die "codesign --verify --deep --strict failed for $(basename -- "$APP_BUNDLE")"
+  verify_developer_id_signature "$APP_BUNDLE" "bundle"
+
+  spctl --assess --type execute --verbose "$APP_BUNDLE" >/dev/null 2>&1 \
+    || die "spctl --assess failed for $(basename -- "$APP_BUNDLE")"
+
+  xcrun stapler validate "$ARTIFACT_PATH" >/dev/null 2>&1 \
+    || die "xcrun stapler validate failed for ${ARTIFACT}"
+  xcrun stapler validate "$APP_BUNDLE" >/dev/null 2>&1 \
+    || die "xcrun stapler validate failed for $(basename -- "$APP_BUNDLE")"
+
+  verify_zero_network_entitlements "$APP_BUNDLE" "none"
+  while IFS= read -r -d '' nested_file; do
+    if is_macho_file "$nested_file"; then
+      verify_zero_network_entitlements "$nested_file" "none"
+    fi
+  done < <(find "$APP_BUNDLE" -type f -print0 | LC_ALL=C sort -z)
+
+  VERIFIED_CHECKS="${VERIFIED_CHECKS}, cask .dmg/.app Developer ID + Hardened Runtime + Timestamp + spctl + dual-stapled notarization + zero-network entitlements + owo-component.json"
 fi
 
-printf 'OK: verified %s (%s) from OwO-Workshop/%s\n' "$ARTIFACT" "$SHA256" "$REPO"
+if [ "$VERIFY_FORMULA_ARCHIVE" = "1" ]; then
+  case "$ARTIFACT" in
+    *.tar.gz) ;;
+    *)
+      die "--verify-formula-archive requires a .tar.gz artifact (got ${ARTIFACT})"
+      ;;
+  esac
+
+  command -v tar >/dev/null 2>&1 || die "tar is required for --verify-formula-archive"
+  command -v file >/dev/null 2>&1 || die "file is required for --verify-formula-archive"
+  command -v lipo >/dev/null 2>&1 || die "lipo is required for --verify-formula-archive"
+  command -v codesign >/dev/null 2>&1 || die "codesign is required for --verify-formula-archive"
+
+  TAR_LISTING="$(tar -tzf "$ARTIFACT_PATH")" \
+    || die "tar -tzf failed for ${ARTIFACT}"
+  while IFS= read -r tar_entry; do
+    [ -z "$tar_entry" ] && continue
+    case "$tar_entry" in
+      /*)
+        die "archive contains absolute path entry: ${tar_entry}"
+        ;;
+    esac
+    if grep -qE '(^|/)\.\.(/|$)' <<< "$tar_entry"; then
+      die "archive contains path traversal entry: ${tar_entry}"
+    fi
+  done <<< "$TAR_LISTING"
+
+  TMP_PARENT="${OWO_VERIFY_TMPDIR:-${RUNNER_TEMP:-$WORK_DIR}}"
+  mkdir -p -- "$TMP_PARENT"
+  umask 077
+  EXTRACT_DIR="$(mktemp -d "${TMP_PARENT%/}/.verify-formula.XXXXXX")"
+  chmod 700 "$EXTRACT_DIR"
+
+  tar -xzf "$ARTIFACT_PATH" -C "$EXTRACT_DIR" \
+    || die "tar -xzf failed for ${ARTIFACT}"
+
+  while IFS= read -r -d '' extracted_link; do
+    LINK_TARGET="$(readlink "$extracted_link" || true)"
+    case "$LINK_TARGET" in
+      /*)
+        die "archive contains symlink with absolute target: ${extracted_link} -> ${LINK_TARGET}"
+        ;;
+    esac
+    if grep -qE '(^|/)\.\.(/|$)' <<< "$LINK_TARGET"; then
+      die "archive contains symlink with traversal target: ${extracted_link} -> ${LINK_TARGET}"
+    fi
+  done < <(find "$EXTRACT_DIR" -type l -print0 | LC_ALL=C sort -z)
+
+  MACHO_COUNT=0
+  while IFS= read -r -d '' extracted_file; do
+    if ! is_macho_file "$extracted_file"; then
+      continue
+    fi
+    MACHO_COUNT=$((MACHO_COUNT + 1))
+
+    BIN_NAME="$(basename -- "$extracted_file")"
+    ARCHS="$(lipo -archs "$extracted_file" 2>/dev/null)" \
+      || die "lipo -archs failed for ${BIN_NAME}"
+    if ! grep -qE '(^|[[:space:]])arm64e?($|[[:space:]])' <<< "$ARCHS"; then
+      die "Mach-O binary ${BIN_NAME} is not arm64 (got: ${ARCHS})"
+    fi
+
+    verify_developer_id_signature "$extracted_file" "binary"
+
+    # Explicit repo-scoped policy exceptions per policies/security.md:12-15
+    case "${REPO}:${BIN_NAME}" in
+      owo-control:owo-fetch)
+        verify_zero_network_entitlements "$extracted_file" "client-only"
+        ;;
+      owo-print:owo-printd)
+        verify_zero_network_entitlements "$extracted_file" "lan-peripheral"
+        ;;
+      *)
+        verify_zero_network_entitlements "$extracted_file" "none"
+        ;;
+    esac
+  done < <(find "$EXTRACT_DIR" -type f -print0 | LC_ALL=C sort -z)
+
+  if [ "$MACHO_COUNT" -eq 0 ]; then
+    case "$ARTIFACT" in
+      *-aarch64-apple-darwin.tar.gz|*-arm64*.tar.gz)
+        die "expected at least 1 arm64 Mach-O binary in ${ARTIFACT}, found 0"
+        ;;
+    esac
+  fi
+
+  VERIFIED_CHECKS="${VERIFIED_CHECKS}, formula .tar.gz (${MACHO_COUNT} Mach-O checked: arm64, Developer ID + Hardened Runtime + Timestamp, zero-network entitlements)"
+fi
+
+printf 'OK: verified %s (%s) from OwO-Workshop/%s [%s]\n' "$ARTIFACT" "$SHA256" "$REPO" "$VERIFIED_CHECKS"
