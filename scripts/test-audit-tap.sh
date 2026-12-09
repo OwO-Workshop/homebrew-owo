@@ -365,17 +365,22 @@ cask "owo-mux" do
   depends_on macos: :ventura
 
   app "OwO Mux.app"
-  binary "#{appdir}/OwO Mux.app/Contents/MacOS/owo-mux"
 
   uninstall quit: "dev.constdecimalserrno.owo-mux"
 
   zap trash: [
     "~/Library/Application Support/owo-mux",
   ]
+
+  caveats <<~EOS
+    OwO Mux caveats before a trailing binary stanza.
+  EOS
+
+  binary "#{appdir}/OwO Mux.app/Contents/MacOS/owo-mux"
 end
 EOF
 git -C "$TAP_CASK_LIVE" add .
-assert_fails "rejects live Cask declaring a binary stanza" \
+assert_fails "rejects live Cask declaring a binary stanza even after caveats heredoc" \
   env OWO_TAP_AUDIT_TMPDIR="$TEST_WORK" /bin/bash "$AUDIT_SCRIPT" --tap-dir "$TAP_CASK_LIVE"
 
 printf 'Summary: %d passed, %d failed\n' "$PASS_COUNT" "$FAIL_COUNT"

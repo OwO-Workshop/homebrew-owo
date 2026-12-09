@@ -246,7 +246,7 @@ check_ruby_policy() {
           in_heredoc = nil if line.strip == in_heredoc
           next
         end
-        if line =~ /^\s*caveats\s+<</
+        if line =~ /^\s*caveats\s+do\b/
           in_caveats = true
         end
         if (m = line.match(/<<[-~]?[\x27"]?([A-Z_]+)[\x27"]?/))
