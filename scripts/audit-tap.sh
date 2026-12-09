@@ -5,8 +5,32 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 REPO_ROOT="$(cd -- "${SCRIPT_DIR}/.." && pwd -P)"
+TAP_DIR="$REPO_ROOT"
 
-TMP_BASE="${OWO_TAP_AUDIT_TMPDIR:-${RUNNER_TEMP:-${REPO_ROOT}/.audit-tmp}}"
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --tap-dir)
+      if [ "$#" -lt 2 ] || [ -z "$2" ]; then
+        printf 'audit-tap.sh: error: --tap-dir requires a directory\n' >&2
+        exit 1
+      fi
+      TAP_DIR="$2"
+      shift 2
+      ;;
+    *)
+      printf 'audit-tap.sh: error: unknown argument: %s\n' "$1" >&2
+      exit 1
+      ;;
+  esac
+done
+
+if [ -L "$TAP_DIR" ] || [ ! -d "$TAP_DIR" ]; then
+  printf 'audit-tap.sh: error: tap directory must be an existing non-symlink directory: %s\n' "$TAP_DIR" >&2
+  exit 1
+fi
+TAP_DIR="$(cd -- "$TAP_DIR" && pwd -P)"
+
+TMP_BASE="${OWO_TAP_AUDIT_TMPDIR:-${RUNNER_TEMP:-${TAP_DIR}/.audit-tmp}}"
 mkdir -p -- "$TMP_BASE"
 umask 077
 AUDIT_WORK="$(mktemp -d "${TMP_BASE%/}/audit-tap.XXXXXX")"
@@ -148,17 +172,116 @@ check_ruby_policy() {
       fail "${file}: missing required zap trash: stanza"
     fi
   fi
+
+  # 6. One-CLI PATH policy: only Formula/owo.rb may install bin/owo onto PATH;
+  #    all other product daemons/helpers live in libexec/, and Casks must not
+  #    declare top-level binary stanzas.
+  if [ "$kind" = "formula" ]; then
+    case "$token" in
+      # Temporary legacy allowlist tracked for retirement/audit in #32
+      control-panel|owo-harness|owo-macros|owo-statusline)
+        ;;
+      *)
+        if ruby -e '
+          path, token = ARGV[0], ARGV[1]
+          in_heredoc = nil
+          in_caveats = false
+          in_test = false
+          File.readlines(path).each_with_index do |line, idx|
+            if in_heredoc
+              in_heredoc = nil if line.strip == in_heredoc
+              next
+            end
+            if line =~ /^\s*def caveats\b/
+              in_caveats = true
+            elsif line =~ /^\s*test do\b/
+              in_test = true
+            end
+            if (m = line.match(/<<[-~]?[\x27"]?([A-Z_]+)[\x27"]?/))
+              in_heredoc = m[1]
+              next
+            end
+            if (in_caveats || in_test) && line =~ /^  end\s*$/
+              in_caveats = false
+              in_test = false
+              next
+            end
+            next if in_caveats || in_test || line.lstrip.start_with?("#")
+            code = line.sub(/\s+#.*$/, "")
+            code_no_strings = code.gsub(/"(?:\\.|[^"\\])*"|\x27(?:\\.|[^\x27\\])*\x27/, "\"\"")
+
+            if code_no_strings =~ /\bstd_cargo_args\b/ && code_no_strings !~ /\broot:\s*libexec\b/
+              warn "#{path}:#{idx + 1}: std_cargo_args without root: libexec installs into bin/ (One-CLI PATH policy)"
+              exit 1
+            end
+
+            if token == "owo"
+              if code_no_strings =~ /\bbin\s*(?:\.|\/)/
+                unless code =~ /^\s*bin\.install\s+"owo"\s*$/
+                  warn "#{path}:#{idx + 1}: Formula/owo.rb may only install \"owo\" into bin/ (found: #{code.strip})"
+                  exit 1
+                end
+              end
+            else
+              if code_no_strings =~ /\bbin\s*(?:\.|\/)/
+                warn "#{path}:#{idx + 1}: non-owo formula must not install into bin/ (use libexec/ per One-CLI PATH policy)"
+                exit 1
+              end
+            end
+          end
+        ' "$file" "$token"; then
+          :
+        else
+          fail "${file}: violates One-CLI PATH policy (only Formula/owo.rb may link bin/owo)"
+        fi
+        ;;
+    esac
+  elif [ "$kind" = "cask" ] || [ "$kind" = "cask-template" ]; then
+    if ruby -e '
+      path = ARGV[0]
+      in_heredoc = nil
+      in_caveats = false
+      File.readlines(path).each_with_index do |line, idx|
+        if in_heredoc
+          in_heredoc = nil if line.strip == in_heredoc
+          next
+        end
+        if line =~ /^\s*caveats\s+do\b/
+          in_caveats = true
+        end
+        if (m = line.match(/<<[-~]?[\x27"]?([A-Z_]+)[\x27"]?/))
+          in_heredoc = m[1]
+          next
+        end
+        if in_caveats && line =~ /^  end\s*$/
+          in_caveats = false
+          next
+        end
+        next if in_caveats || line.lstrip.start_with?("#")
+        if line =~ /^\s*binary\b/
+          warn "#{path}:#{idx + 1}: Cask must not declare a top-level binary stanza (One-CLI PATH policy)"
+          exit 1
+        end
+      end
+    ' "$file"; then
+      :
+    else
+      fail "${file}: forbidden top-level binary stanza in Cask (One-CLI PATH policy)"
+    fi
+  fi
 }
 
 # 1. Check Bash 3.2 syntax on all scripts
 SCRIPT_COUNT=0
-while IFS= read -r sh_file; do
-  [ -z "$sh_file" ] && continue
-  SCRIPT_COUNT=$((SCRIPT_COUNT + 1))
-  if ! /bin/bash -n "$sh_file"; then
-    fail "${sh_file}: bash -n syntax check failed"
-  fi
-done < <(find "${REPO_ROOT}/scripts" -maxdepth 1 -type f -name '*.sh' | LC_ALL=C sort)
+if [ -d "${TAP_DIR}/scripts" ]; then
+  while IFS= read -r sh_file; do
+    [ -z "$sh_file" ] && continue
+    SCRIPT_COUNT=$((SCRIPT_COUNT + 1))
+    if ! /bin/bash -n "$sh_file"; then
+      fail "${sh_file}: bash -n syntax check failed"
+    fi
+  done < <(find "${TAP_DIR}/scripts" -maxdepth 1 -type f -name '*.sh' | LC_ALL=C sort)
+fi
 ok "bash -n checked ${SCRIPT_COUNT} script(s)"
 
 # 2. Check live Formula/*.rb
@@ -171,7 +294,7 @@ while IFS= read -r f_file; do
     fail "${f_file}: ruby -c failed"
   fi
   check_ruby_policy "$f_file" "formula"
-done < <(find "${REPO_ROOT}/Formula" -maxdepth 1 -type f -name '*.rb' | LC_ALL=C sort)
+done < <(find "${TAP_DIR}/Formula" -maxdepth 1 -type f -name '*.rb' | LC_ALL=C sort)
 if [ "$FORMULA_COUNT" -eq 0 ]; then
   fail "expected at least one live Formula/*.rb"
 else
@@ -191,14 +314,14 @@ while IFS= read -r c_file; do
     fail "${c_file}: live Cask contains unreplaced template placeholders"
   fi
   check_ruby_policy "$c_file" "cask"
-done < <(find "${REPO_ROOT}/Casks" -type f -name '*.rb' | LC_ALL=C sort)
+done < <(find "${TAP_DIR}/Casks" -type f -name '*.rb' | LC_ALL=C sort)
 ok "ruby -c & policy checked ${LIVE_CASK_COUNT} live Cask(s)"
 
 # 4. Validate all staged Casks/templates/*.rb.tmpl via bump-cask.sh --dry-run
-if [ -e "${REPO_ROOT}/Casks/templates/owo-control.rb.tmpl" ] || [ -e "${REPO_ROOT}/Casks/owo-control.rb" ]; then
+if [ -e "${TAP_DIR}/Casks/templates/owo-control.rb.tmpl" ] || [ -e "${TAP_DIR}/Casks/owo-control.rb" ]; then
   fail "retired owo-control Cask must not exist (now owo ui in Formula/owo.rb)"
 fi
-if [ -e "${REPO_ROOT}/Casks/templates/owo-helper.rb.tmpl" ] || [ -e "${REPO_ROOT}/Casks/owo-helper.rb" ]; then
+if [ -e "${TAP_DIR}/Casks/templates/owo-helper.rb.tmpl" ] || [ -e "${TAP_DIR}/Casks/owo-helper.rb" ]; then
   fail "retired owo-helper Cask must not exist (replaced by owo-macros Cask)"
 fi
 
@@ -215,8 +338,8 @@ while IFS= read -r t_file; do
     TMPL_TOKENS="${TMPL_TOKENS} ${base}"
   fi
   rendered="${AUDIT_WORK}/${base}.rb"
-  if ! "${REPO_ROOT}/scripts/bump-cask.sh" \
-    --tap-dir "$REPO_ROOT" \
+  if ! "${SCRIPT_DIR}/bump-cask.sh" \
+    --tap-dir "$TAP_DIR" \
     --cask "$base" \
     --version "0.1.0" \
     --sha256 "$DUMMY_SHA" \
@@ -229,7 +352,7 @@ while IFS= read -r t_file; do
     fail "${t_file}: rendered template failed ruby -c"
   fi
   check_ruby_policy "$rendered" "cask-template"
-done < <(find "${REPO_ROOT}/Casks/templates" -maxdepth 1 -type f -name '*.rb.tmpl' 2>/dev/null | LC_ALL=C sort)
+done < <(find "${TAP_DIR}/Casks/templates" -maxdepth 1 -type f -name '*.rb.tmpl' 2>/dev/null | LC_ALL=C sort)
 if [ "$TMPL_COUNT" -ne 3 ] || [ "$TMPL_TOKENS" != "owo-macros owo-mux owo-speak" ]; then
   fail "expected 3 Cask templates (owo-macros owo-mux owo-speak), found ${TMPL_COUNT} (${TMPL_TOKENS})"
 else
@@ -237,12 +360,12 @@ else
 fi
 
 # 5. Governance verbatim checks against .owo-spec/templates/
-if [ -d "${REPO_ROOT}/.owo-spec/templates" ]; then
-  if ! cmp -s "${REPO_ROOT}/LICENSE" "${REPO_ROOT}/.owo-spec/templates/LICENSE-MIT"; then
+if [ -d "${TAP_DIR}/.owo-spec/templates" ]; then
+  if ! cmp -s "${TAP_DIR}/LICENSE" "${TAP_DIR}/.owo-spec/templates/LICENSE-MIT"; then
     fail "LICENSE does not match .owo-spec/templates/LICENSE-MIT verbatim"
   fi
   for gov in SECURITY.md CONTRIBUTING.md TRADEMARK.md; do
-    if ! cmp -s "${REPO_ROOT}/${gov}" "${REPO_ROOT}/.owo-spec/templates/${gov}"; then
+    if ! cmp -s "${TAP_DIR}/${gov}" "${TAP_DIR}/.owo-spec/templates/${gov}"; then
       fail "${gov} does not match .owo-spec/templates/${gov} verbatim"
     fi
   done
@@ -251,7 +374,7 @@ fi
 
 # 6. ADR-0002 Privacy & secret leak gate (0 matches)
 LEAK_PATTERN='/(Users|Volumes)/[a-zA-Z0-9._-]+/|(^|[^0-9])100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.[0-9]{1,3}\.[0-9]{1,3}([^0-9]|$)|-----BEGIN [A-Z ]*PRIVATE KEY-----|gh[po]_[A-Za-z0-9]{20,}|sk-(ant|proj)-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}'
-MATCHES="$(git -C "$REPO_ROOT" grep -n -I -E "$LEAK_PATTERN" -- . ':!*.lock' | grep -vE '100\.64\.0\.0/10' || true)"
+MATCHES="$(git -C "$TAP_DIR" grep -n -I -E "$LEAK_PATTERN" -- . ':!*.lock' | grep -vE '100\.64\.0\.0/10' || true)"
 if [ -n "$MATCHES" ]; then
   printf '%s\n' "$MATCHES" >&2
   fail "ADR-0002 privacy or secret leak detected"

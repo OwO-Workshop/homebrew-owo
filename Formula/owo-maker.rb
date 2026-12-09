@@ -10,7 +10,7 @@ class OwoMaker < Formula
   depends_on "owo-workshop/owo/owo"
 
   def install
-    bin.install "owo-maker"
+    libexec.install "owo-maker"
   end
 
   def caveats
@@ -20,19 +20,20 @@ class OwoMaker < Formula
       and never modifies ~/.claude, ~/.codex, ~/.gemini, or your shell rc files
       automatically.
 
+      `owo-maker` is installed off PATH at #{opt_libexec}/owo-maker.
       Config lives in ~/.config/owo/maker.toml (0600).
-      Verify local FOSS toolchains, run the MCP bridge, or open the WebView:
-        owo-maker doctor
-        owo-maker mcp
+      Invoke OwO Maker through the unified `owo` CLI, MCP bridge, or WebView:
+        owo maker doctor
+        owo mcp --service maker
         owo ui maker
     EOS
   end
 
   test do
-    assert_path_exists bin/"owo-maker"
-    assert_predicate bin/"owo-maker", :executable?
-    assert_match "arm64", shell_output("file #{bin}/owo-maker")
-    assert_match version.to_s, shell_output("#{bin}/owo-maker --version")
-    assert_match "doctor", shell_output("#{bin}/owo-maker --help")
+    assert_path_exists libexec/"owo-maker"
+    assert_predicate libexec/"owo-maker", :executable?
+    assert_match "arm64", shell_output("file #{libexec}/owo-maker")
+    assert_match version.to_s, shell_output("#{libexec}/owo-maker --version")
+    assert_match "doctor", shell_output("#{libexec}/owo-maker --help")
   end
 end

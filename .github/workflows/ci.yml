@@ -38,11 +38,12 @@ jobs:
             shellcheck scripts/*.sh
           fi
 
-      - name: Run bump-cask.sh, bump-formula.sh, and verify-release-artifact.sh TDD unit tests
+      - name: Run tap script TDD unit tests
         env:
           OWO_TAP_TEST_TMPDIR: ${{ runner.temp }}
         run: |
           set -euo pipefail
+          /bin/bash scripts/test-audit-tap.sh
           /bin/bash scripts/test-bump-cask.sh
           /bin/bash scripts/test-bump-formula.sh
           /bin/bash scripts/test-verify-release-artifact.sh

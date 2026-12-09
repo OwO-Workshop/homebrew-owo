@@ -9,36 +9,46 @@ class Owo < Formula
   depends_on :macos
 
   def install
-    bin.install "owo", "owo-hw-broker", "owo-fetch"
+    bin.install "owo"
+    libexec.install "owo-hw-broker", "owo-fetch"
+    libexec.install "owod" if File.exist?("owod")
   end
 
   def caveats
     <<~EOS
-      `owo` bundles the OwO Control plane (`owo`, `owo-hw-broker`, and `owo-fetch`)
-      with zero forced transitive dependencies, zero host network connections, and
-      never modifies ~/.claude, ~/.codex, ~/.gemini, or your shell rc files automatically.
+      `owo` is the single user-facing CLI on PATH (`bin/owo`). Internal daemons
+      and helpers (`owo-hw-broker`, `owo-fetch`, and `owod` when bundled) live
+      off PATH in #{opt_libexec} with zero forced transitive dependencies, zero
+      host network connections, and never modify ~/.claude, ~/.codex, ~/.gemini,
+      or your shell rc files automatically.
 
       Inspect installed OwO components, open the local WebView UI, or inspect MCP:
         owo status
         owo ui
         owo mcp print --agent all
-
-      Hardware broker and isolated artifact verifier:
-        owo-hw-broker --help
-        owo-fetch --help
     EOS
   end
 
   test do
-    %w[owo owo-hw-broker owo-fetch].each do |tool|
-      assert_path_exists bin/tool
-      assert_predicate bin/tool, :executable?
-      assert_match "arm64", shell_output("file #{bin}/#{tool}")
-      assert_match version.to_s, shell_output("#{bin}/#{tool} --version")
-    end
+    assert_path_exists bin/"owo"
+    assert_predicate bin/"owo", :executable?
+    assert_match "arm64", shell_output("file #{bin}/owo")
+    assert_match version.to_s, shell_output("#{bin}/owo --version")
     assert_match "owo status", shell_output("#{bin}/owo --help")
     assert_match "serve-socket", shell_output("#{bin}/owo ui --help")
-    assert_match "owo-hw-broker", shell_output("#{bin}/owo-hw-broker --help")
-    assert_match "owo-fetch", shell_output("#{bin}/owo-fetch --help")
+
+    %w[owo-hw-broker owo-fetch].each do |helper|
+      assert_path_exists libexec/helper
+      assert_predicate libexec/helper, :executable?
+      assert_match "arm64", shell_output("file #{libexec}/#{helper}")
+      assert_match version.to_s, shell_output("#{libexec}/#{helper} --version")
+      assert_match helper, shell_output("#{libexec}/#{helper} --help")
+    end
+
+    if (libexec/"owod").exist?
+      assert_predicate libexec/"owod", :executable?
+      assert_match "arm64", shell_output("file #{libexec}/owod")
+      assert_match version.to_s, shell_output("#{libexec}/owod --version")
+    end
   end
 end

@@ -10,7 +10,7 @@ class OwoPrint < Formula
   depends_on "owo-workshop/owo/owo"
 
   def install
-    bin.install "owo-print", "owo-printd"
+    libexec.install "owo-printd"
   end
 
   def caveats
@@ -20,25 +20,19 @@ class OwoPrint < Formula
       LAN-only RFC 1918 boundary), and never modifies ~/.claude, ~/.codex,
       ~/.gemini, or your shell rc files automatically.
 
-      Printer profiles live in ~/.config/owo/print.toml; printer access codes live only in
-      the macOS Keychain, never in that file (see the owo-print README).
-      Run the daemon, then use the CLI or the MCP bridge:
-        owo-printd
-        owo-print queue list
-        owo-print mcp
-
-      Run `owo ui print` to open the dashboard once owo-control ships it.
+      `owo-printd` is installed off PATH at #{opt_libexec}/owo-printd.
+      Printer profiles live in ~/.config/owo/print.toml; printer access codes
+      live only in the macOS Keychain, never in that file.
+      Invoke OwO Print through the unified `owo` CLI or WebView:
+        owo print --help
+        owo mcp --service print
+        owo ui print
     EOS
   end
 
   test do
-    assert_path_exists bin/"owo-print"
-    assert_path_exists bin/"owo-printd"
-    assert_predicate bin/"owo-print", :executable?
-    assert_predicate bin/"owo-printd", :executable?
-    assert_match "arm64", shell_output("file #{bin}/owo-print")
-    assert_match "arm64", shell_output("file #{bin}/owo-printd")
-    assert_match version.to_s, shell_output("#{bin}/owo-print --version")
-    assert_match "queue", shell_output("#{bin}/owo-print --help")
+    assert_path_exists libexec/"owo-printd"
+    assert_predicate libexec/"owo-printd", :executable?
+    assert_match "arm64", shell_output("file #{libexec}/owo-printd")
   end
 end

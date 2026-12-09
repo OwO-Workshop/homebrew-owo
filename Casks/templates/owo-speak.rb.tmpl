@@ -14,7 +14,6 @@ cask "owo-speak" do
   depends_on macos: :sequoia
 
   app "OwO Speak.app"
-  binary "#{appdir}/OwO Speak.app/Contents/MacOS/owo-speak"
 
   uninstall quit: [
     "dev.constdecimalserrno.owo-speak",
@@ -35,6 +34,6 @@ cask "owo-speak" do
     OwO Speak runs its core XPC engine under macOS App Sandbox with zero network
     entitlements and encrypts persisted transcripts with a device-only Keychain
     key. To crypto-shred encrypted data before uninstalling, delete the OwO Speak
-    Keychain item first or run `owo-speak shred` when available.
+    Keychain item first or run `owo speak shred` when available.
   EOS
 end
