@@ -115,6 +115,43 @@ class Owo < Formula
       </dict>
       </plist>
     XML
+
+    if File.exist?("share/owo/components/hardware.json")
+      (share/"owo/components").install "share/owo/components/hardware.json"
+    else
+      (share/"owo/components/hardware.json").write <<~JSON
+        {
+          "schema_version": 1,
+          "service_id": "hardware",
+          "display_name": "OwO Hardware Broker",
+          "binary_path": "#{opt_libexec}/owo-hw-broker",
+          "direct_socket": "~/Library/Application Support/owo/hardware/broker.sock",
+          "config_file": "hardware.toml",
+          "config_schema_path": "#{opt_share}/owo/schemas/hardware.schema.json",
+          "default_policy_tier": "off",
+          "purge_metadata": {
+            "runtime_dir": "hardware"
+          },
+          "cold_start": {
+            "kind": "launchd",
+            "label": "dev.constdecimalserrno.owo-hw-broker"
+          }
+        }
+      JSON
+    end
+
+    if File.exist?("share/owo/schemas/hardware.schema.json")
+      (share/"owo/schemas").install "share/owo/schemas/hardware.schema.json"
+    else
+      (share/"owo/schemas/hardware.schema.json").write <<~JSON
+        {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "$id": "https://owo-workshop.github.io/owo-spec/schemas/v1/hardware.schema.json",
+          "title": "OwO Hardware Broker Configuration (hardware.toml)",
+          "type": "object"
+        }
+      JSON
+    end
   end
 
   def caveats
@@ -164,5 +201,13 @@ class Owo < Formula
 
     assert_path_exists pkgshare/"launchd/dev.constdecimalserrno.owod.plist.tmpl"
     assert_path_exists pkgshare/"launchd/dev.constdecimalserrno.owo-hw-broker.plist.tmpl"
+
+    assert_path_exists share/"owo/components/hardware.json"
+    assert_path_exists share/"owo/schemas/hardware.schema.json"
+    manifest = JSON.parse((share/"owo/components/hardware.json").read)
+    assert_equal 1, manifest["schema_version"]
+    assert_equal "hardware", manifest["service_id"]
+    schema = JSON.parse((share/"owo/schemas/hardware.schema.json").read)
+    assert_equal "object", schema["type"]
   end
 end

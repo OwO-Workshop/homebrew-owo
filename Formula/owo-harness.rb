@@ -123,6 +123,41 @@ class OwoHarness < Formula
       printf 'Read %s/INSTALL.md to wire optional agent adapters explicitly.\\n' "$HARNESS_DEST"
     EOS
     chmod 0755, libexec/"owo-harness-init"
+
+    if File.exist?("share/owo/components/harness.json")
+      (share/"owo/components").install "share/owo/components/harness.json"
+    else
+      (share/"owo/components/harness.json").write <<~JSON
+        {
+          "schema_version": 1,
+          "service_id": "harness",
+          "display_name": "OwO Harness",
+          "binary_path": "#{opt_libexec}/owo-harness-init",
+          "config_file": "harness.toml",
+          "config_schema_path": "#{opt_share}/owo/schemas/harness.schema.json",
+          "default_policy_tier": "off",
+          "purge_metadata": {
+            "runtime_dir": "harness"
+          },
+          "cold_start": {
+            "kind": "libexec"
+          }
+        }
+      JSON
+    end
+
+    if File.exist?("share/owo/schemas/harness.schema.json")
+      (share/"owo/schemas").install "share/owo/schemas/harness.schema.json"
+    else
+      (share/"owo/schemas/harness.schema.json").write <<~JSON
+        {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "$id": "https://owo-workshop.github.io/owo-spec/schemas/v1/harness.schema.json",
+          "title": "OwO Harness Configuration (harness.toml)",
+          "type": "object"
+        }
+      JSON
+    end
   end
 
   def caveats
@@ -160,5 +195,13 @@ class OwoHarness < Formula
     refute_path_exists testpath/".claude"
     refute_path_exists testpath/".codex"
     refute_path_exists testpath/".gemini"
+
+    assert_path_exists share/"owo/components/harness.json"
+    assert_path_exists share/"owo/schemas/harness.schema.json"
+    manifest = JSON.parse((share/"owo/components/harness.json").read)
+    assert_equal 1, manifest["schema_version"]
+    assert_equal "harness", manifest["service_id"]
+    schema = JSON.parse((share/"owo/schemas/harness.schema.json").read)
+    assert_equal "object", schema["type"]
   end
 end
