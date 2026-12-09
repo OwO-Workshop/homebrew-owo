@@ -500,6 +500,9 @@ fi
 assert_fails "--verify-formula-archive rejects network.server on owo-fetch" \
   env PATH="${SHIM_NET_SERVER}:${PATH}" "$VERIFY_SCRIPT" \
   --repo "owo-control" --artifact "$FETCH_TAR" --sha256 "$FETCH_SHA" --dir "$FETCH_DIR" --verify-formula-archive
+assert_fails "--verify-formula-archive rejects owo-fetch exception when repo is not owo-control" \
+  env PATH="${SHIM_NET_CLIENT}:${PATH}" "$VERIFY_SCRIPT" \
+  --repo "owo-maker" --artifact "$FETCH_TAR" --sha256 "$FETCH_SHA" --dir "$FETCH_DIR" --verify-formula-archive
 
 # Test 19: --verify-formula-archive allows LAN peripheral network entitlements on owo-printd
 PRINTD_TAR="owo-print-0.2.0-aarch64-apple-darwin.tar.gz"

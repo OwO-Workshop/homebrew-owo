@@ -138,7 +138,8 @@ jobs:
             --pattern="SHA256SUMS.txt.sigstore.json"
 
       - name: Verify SHA-256, SLSA build provenance, and artifact signatures (fail-closed)
-        id: verify
+        env:
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
         run: |
           set -euo pipefail
           EXTRA_ARGS=()
@@ -146,6 +147,9 @@ jobs:
             EXTRA_ARGS+=(--verify-cask-bundle)
           elif [ "$INPUT_KIND" = "formula" ]; then
             EXTRA_ARGS+=(--verify-formula-archive)
+          fi
+          if [ -n "${APPLE_TEAM_ID:-}" ]; then
+            EXTRA_ARGS+=(--team-id "$APPLE_TEAM_ID")
           fi
           VERIFY_OUTPUT="$(/bin/bash scripts/verify-release-artifact.sh \
             --repo "$INPUT_REPO" \

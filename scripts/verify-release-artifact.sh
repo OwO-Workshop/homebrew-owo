@@ -20,7 +20,8 @@ cleanup() {
     hdiutil detach -force "$MOUNT_DIR" >/dev/null 2>&1 || true
   fi
   if [ -n "${EXTRACT_DIR:-}" ] && [ -e "$EXTRACT_DIR" ]; then
-    rm -rf -- "$EXTRACT_DIR"
+    chmod -R u+w -- "$EXTRACT_DIR" 2>/dev/null || true
+    rm -rf -- "$EXTRACT_DIR" 2>/dev/null || true
   fi
 }
 trap cleanup EXIT INT TERM
@@ -210,6 +211,10 @@ verify_developer_id_signature() {
   if ! grep -qE '^Authority=Developer ID Application: ' <<< "$sign_info"; then
     die "missing Developer ID Application authority for ${label}"
   fi
+  if ! grep -qE '^Authority=Developer ID Certification Authority$' <<< "$sign_info" \
+    || ! grep -qE '^Authority=Apple Root CA$' <<< "$sign_info"; then
+    die "missing Apple Developer ID certificate chain for ${label}"
+  fi
   if ! grep -qE '^CodeDirectory .*flags=[^[:space:]]*runtime' <<< "$sign_info"; then
     die "missing Hardened Runtime flag for ${label}"
   fi
@@ -379,12 +384,11 @@ if [ "$VERIFY_CASK_BUNDLE" = "1" ]; then
     || die "xcrun stapler validate failed for $(basename -- "$APP_BUNDLE")"
 
   verify_zero_network_entitlements "$APP_BUNDLE" "none"
-  while IFS= read -r nested_file; do
-    [ -z "$nested_file" ] && continue
+  while IFS= read -r -d '' nested_file; do
     if is_macho_file "$nested_file"; then
       verify_zero_network_entitlements "$nested_file" "none"
     fi
-  done < <(find "$APP_BUNDLE" -type f | LC_ALL=C sort)
+  done < <(find "$APP_BUNDLE" -type f -print0 | LC_ALL=C sort -z)
 
   VERIFIED_CHECKS="${VERIFIED_CHECKS}, cask .dmg/.app Developer ID + Hardened Runtime + Timestamp + spctl + dual-stapled notarization + zero-network entitlements + owo-component.json"
 fi
@@ -425,9 +429,20 @@ if [ "$VERIFY_FORMULA_ARCHIVE" = "1" ]; then
   tar -xzf "$ARTIFACT_PATH" -C "$EXTRACT_DIR" \
     || die "tar -xzf failed for ${ARTIFACT}"
 
+  while IFS= read -r -d '' extracted_link; do
+    LINK_TARGET="$(readlink "$extracted_link" || true)"
+    case "$LINK_TARGET" in
+      /*)
+        die "archive contains symlink with absolute target: ${extracted_link} -> ${LINK_TARGET}"
+        ;;
+    esac
+    if grep -qE '(^|/)\.\.(/|$)' <<< "$LINK_TARGET"; then
+      die "archive contains symlink with traversal target: ${extracted_link} -> ${LINK_TARGET}"
+    fi
+  done < <(find "$EXTRACT_DIR" -type l -print0 | LC_ALL=C sort -z)
+
   MACHO_COUNT=0
-  while IFS= read -r extracted_file; do
-    [ -z "$extracted_file" ] && continue
+  while IFS= read -r -d '' extracted_file; do
     if ! is_macho_file "$extracted_file"; then
       continue
     fi
@@ -442,19 +457,19 @@ if [ "$VERIFY_FORMULA_ARCHIVE" = "1" ]; then
 
     verify_developer_id_signature "$extracted_file" "binary"
 
-    # Explicit policy exceptions per policies/security.md:12-15
-    case "$BIN_NAME" in
-      owo-fetch)
+    # Explicit repo-scoped policy exceptions per policies/security.md:12-15
+    case "${REPO}:${BIN_NAME}" in
+      owo-control:owo-fetch)
         verify_zero_network_entitlements "$extracted_file" "client-only"
         ;;
-      owo-printd)
+      owo-print:owo-printd)
         verify_zero_network_entitlements "$extracted_file" "lan-peripheral"
         ;;
       *)
         verify_zero_network_entitlements "$extracted_file" "none"
         ;;
     esac
-  done < <(find "$EXTRACT_DIR" -type f | LC_ALL=C sort)
+  done < <(find "$EXTRACT_DIR" -type f -print0 | LC_ALL=C sort -z)
 
   if [ "$MACHO_COUNT" -eq 0 ]; then
     case "$ARTIFACT" in
