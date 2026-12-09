@@ -202,8 +202,48 @@ if [ -n "$BAD_DEPS" ]; then
   die "rendered cask violates à-la-carte independence with forced sibling OwO dependency"
 fi
 
-if grep -qE '^[[:space:]]*(postflight|preflight)[[:space:]]+do' "$TMP_STAGE"; then
-  die "rendered cask contains forbidden preflight/postflight mutation hook"
+if grep -qE '^[[:space:]]*(uninstall_)?(pre|post)flight([[:space:]]+do|[[:space:]]*\{)' "$TMP_STAGE"; then
+  die "rendered cask contains forbidden preflight/postflight/uninstall hook"
+fi
+
+if ! ruby -e '
+  path = ARGV[0]
+  in_heredoc = nil
+  in_caveats = false
+  File.readlines(path).each_with_index do |line, idx|
+    if in_heredoc
+      in_heredoc = nil if line.strip == in_heredoc
+      next
+    end
+    if line =~ /^\s*caveats\s+do\b/
+      in_caveats = true
+    end
+    if (m = line.match(/<<[-~]?[\x27"]?([A-Z_]+)[\x27"]?/))
+      in_heredoc = m[1]
+      next
+    end
+    if in_caveats && line =~ /^  end\s*$/
+      in_caveats = false
+      next
+    end
+    next if in_caveats || line.lstrip.start_with?("#")
+    code = line.sub(/(?:^|\s)#.*$/, "")
+    code_no_strings = code.gsub(/"(?:\\.|[^"\\])*"|\x27(?:\\.|[^\x27\\])*\x27/, "\"\"")
+    if code =~ /^\s*binary\b/
+      warn "#{path}:#{idx + 1}: forbidden top-level binary stanza (One-CLI PATH policy)"
+      exit 1
+    end
+    if code_no_strings =~ /^\s*(cask|caveats|livecheck|on_arm|on_intel|on_macos|on_sequoia|on_sonoma|on_ventura)\b.*\{/
+      warn "#{path}:#{idx + 1}: brace-block syntax forbidden where do ... end is required"
+      exit 1
+    end
+    if code =~ %r{Contents/Resources\b|\bowo-component\.json\b}
+      warn "#{path}:#{idx + 1}: forbidden .app/Contents/Resources/ reference or mutation"
+      exit 1
+    end
+  end
+' "$TMP_STAGE"; then
+  die "rendered cask violates One-CLI binary, block syntax, or Contents/Resources policy"
 fi
 
 if ! grep -qE '^[[:space:]]*uninstall[[:space:]]+' "$TMP_STAGE"; then

@@ -126,7 +126,7 @@ When a product repository tags and publishes a signed, notarized `arm64` `.dmg` 
 - `--cask` is valid kebab-case and has a live Cask or template
 - `--version` is strict semver without a leading `v`
 - `--sha256` is 64 lowercase hex characters (never `:no_check`)
-- The rendered Cask passes `ruby -c`, declares `depends_on arch: :arm64` and `depends_on formula: "owo-workshop/owo/owo"`, has zero forced sibling `owo-*` dependencies, has zero `preflight`/`postflight` hooks, declares no top-level `binary` stanza, and defines both `uninstall` and `zap trash:`.
+- The rendered Cask passes `ruby -c`, declares `depends_on arch: :arm64` and `depends_on formula: "owo-workshop/owo/owo"`, has zero forced sibling `owo-*` dependencies, has zero `preflight`/`postflight`/`uninstall_preflight`/`uninstall_postflight` hooks (either `do` or `{` blocks), declares no top-level `binary` stanza, never mutates `.app/Contents/Resources/`, and defines both `uninstall` and `zap trash:`.
 
 ---
 
@@ -146,18 +146,17 @@ brew uninstall --cask owo-mux
 brew uninstall --cask --zap owo-mux
 ```
 
-For `owo-speak`, encrypted transcripts use a device-only macOS Keychain key (`kSecAttrAccessibleWhenUnlockedThisDeviceOnly`); run `owo component uninstall owo-speak --purge-data` (or delete the OwO Speak Keychain item first before running `brew uninstall --cask --zap owo-speak`) for `SecItemDelete`-first crypto-shredding.
+For `owo-speak`, encrypted transcripts use a device-only macOS Keychain key (`kSecAttrAccessibleWhenUnlockedThisDeviceOnly`); run `owo uninstall owo-speak --purge-data` (or delete the OwO Speak Keychain item first before running `brew uninstall --cask --zap owo-speak`) for `SecItemDelete`-first crypto-shredding.
 
 ---
 
-## Sync Checklist for Local `owo-ship` / `owo-update` & `owod`
+## Sync Checklist for Local Builds & `owod`
 
 Maintainer scripts outside this tap that build, stage, or update OwO binaries locally must stay aligned with the One-CLI + `libexec/` + `pkgshare/launchd/` layout:
 
-- **Single `$PATH` binary:** Only `owo` should be installed/linked onto `$PATH` (`$HOME/.local/bin/owo` or `$(brew --prefix)/bin/owo`). Stop linking standalone per-product binaries (`owo-print`, `owo-printd`, `owo-maker`, `owo-cad-mcp`, `owo-hw-broker`, `owo-fetch`, `owo-mux`, `owo-speak`, `code-buddy`) onto `$PATH`.
+- **Single `$PATH` binary:** Only `owo` should be installed/linked onto `$PATH` (`$HOME/.local/bin/owo` or `$(brew --prefix)/bin/owo`). Stop linking standalone per-product binaries (`owo-printd`, `owo-maker`, `owo-hw-broker`, `owo-fetch`, `owo-mux`, `owo-speak`) onto `$PATH`.
 - **Stage daemons & helpers in `libexec/`:** Place `owod`, `owo-hw-broker`, `owo-fetch`, `owo-printd`, `owo-maker`, `owo-monitor`, `owo-harness-init`, and `owo-statusline` in `libexec/` (e.g. `$(brew --prefix <formula>)/libexec/<bin>`) rather than `bin/`.
-- **Drop retired standalone MCP binaries:** Stop building or staging `owo-mcp` and `owo-cad-mcp` (replaced by `owo mcp` and `owo mcp --service maker`).
-- **Include `owod` in `owo-control` builds:** Build and stage `owod` alongside `owo`, `owo-hw-broker`, and `owo-fetch` once `crates/owod` is cut in `owo-control`, and resolve `pkgshare/launchd/*.plist.tmpl` templates via `owo daemon install`.
+- **Include `owod` in `owo-control` builds:** Build and stage `owod` alongside `owo`, `owo-hw-broker`, and `owo-fetch` in `owo-control`, and resolve `pkgshare/launchd/*.plist.tmpl` templates via `owo daemon install`.
 - **Update orchestrator paths (`owod` / `owo update`):** Discover installed formulas via `$(brew --prefix <formula>)/libexec/` and `$(brew --prefix <formula>)/share/<formula>/launchd/` rather than `bin/` or `brew services`.
 
 ---

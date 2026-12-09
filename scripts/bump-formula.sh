@@ -228,11 +228,23 @@ esac
 
 OWO_DEPS="$(grep -E '^[[:space:]]*depends_on[[:space:]]+.*["'\'']([^"'\'']*/)?(owo(-|["'\''])|control-panel["'\''])' "$TMP_STAGE" || true)"
 if [ -n "$OWO_DEPS" ]; then
-  if [ "$FORMULA_NAME" = "owo" ]; then
-    BAD_DEPS="$OWO_DEPS"
-  else
-    BAD_DEPS="$(printf '%s\n' "$OWO_DEPS" | grep -vE '^[[:space:]]*depends_on[[:space:]]+"(owo-workshop/owo/)?owo"[[:space:]]*$' || true)"
-  fi
+  case "$FORMULA_NAME" in
+    owo)
+      BAD_DEPS="$OWO_DEPS"
+      ;;
+    owo-suite-dev)
+      BAD_DEPS="$(printf '%s\n' "$OWO_DEPS" | grep -vE '^[[:space:]]*depends_on[[:space:]]+"(owo-workshop/owo/)?(owo|owo-harness|owo-monitor)"[[:space:]]*$' || true)"
+      ;;
+    owo-suite-maker)
+      BAD_DEPS="$(printf '%s\n' "$OWO_DEPS" | grep -vE '^[[:space:]]*depends_on[[:space:]]+"(owo-workshop/owo/)?(owo|owo-print|owo-maker)"[[:space:]]*$' || true)"
+      ;;
+    owo-suite-hardware)
+      BAD_DEPS="$(printf '%s\n' "$OWO_DEPS" | grep -vE '^[[:space:]]*depends_on[[:space:]]+"(owo-workshop/owo/)?owo"[[:space:]]*$' || true)"
+      ;;
+    *)
+      BAD_DEPS="$(printf '%s\n' "$OWO_DEPS" | grep -vE '^[[:space:]]*depends_on[[:space:]]+"(owo-workshop/owo/)?owo"[[:space:]]*$' || true)"
+      ;;
+  esac
   if [ -n "$BAD_DEPS" ]; then
     die "rendered formula violates à-la-carte independence with forced sibling OwO dependency"
   fi

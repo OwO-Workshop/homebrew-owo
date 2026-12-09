@@ -358,8 +358,66 @@ if [ "$VERIFY_CASK_BUNDLE" = "1" ]; then
       abort("invalid default_policy_tier #{data["default_policy_tier"].inspect}")
     end
     pm = data["purge_metadata"]
-    unless pm.is_a?(Hash) && pm["runtime_dir"].is_a?(String) && pm["runtime_dir"] =~ /\A[a-z0-9][a-z0-9_-]{0,31}\z/
+    abort("purge_metadata must be an object") unless pm.is_a?(Hash)
+    pm_unknown = pm.keys - %w[runtime_dir bundle_id keychain_service tcc_reset]
+    abort("unknown purge_metadata key(s): #{pm_unknown.join(", ")}") unless pm_unknown.empty?
+    unless pm["runtime_dir"].is_a?(String) && pm["runtime_dir"] =~ /\A[a-z0-9][a-z0-9_-]{0,31}\z/
       abort("invalid purge_metadata.runtime_dir #{pm.inspect}")
+    end
+    if pm.key?("bundle_id")
+      bid = pm["bundle_id"]
+      unless bid.is_a?(String) && !bid.empty? && bid.length <= 128 && bid =~ /\A[A-Za-z0-9][A-Za-z0-9._-]{0,127}\z/
+        abort("invalid purge_metadata.bundle_id #{bid.inspect}")
+      end
+    end
+    if pm.key?("keychain_service")
+      ks = pm["keychain_service"]
+      unless ks.is_a?(String) && !ks.empty? && ks.length <= 128
+        abort("invalid purge_metadata.keychain_service #{ks.inspect}")
+      end
+    end
+    if pm.key?("tcc_reset") && !(pm["tcc_reset"] == true || pm["tcc_reset"] == false)
+      abort("invalid purge_metadata.tcc_reset #{pm["tcc_reset"].inspect}")
+    end
+    if data.key?("ui_surface")
+      ui = data["ui_surface"]
+      abort("ui_surface must be an object") unless ui.is_a?(Hash)
+      ui_unknown = ui.keys - %w[surface title description bundle_dir icon]
+      abort("unknown ui_surface key(s): #{ui_unknown.join(", ")}") unless ui_unknown.empty?
+      unless ui["surface"].is_a?(String) && ui["surface"] =~ /\A[a-z0-9][a-z0-9_-]{0,31}\z/
+        abort("invalid ui_surface.surface #{ui["surface"].inspect}")
+      end
+      unless ui["title"].is_a?(String) && !ui["title"].empty? && ui["title"].length <= 64
+        abort("invalid ui_surface.title #{ui["title"].inspect}")
+      end
+      unless ui["description"].is_a?(String) && !ui["description"].empty? && ui["description"].length <= 256
+        abort("invalid ui_surface.description #{ui["description"].inspect}")
+      end
+      bdir = ui["bundle_dir"]
+      unless bdir.is_a?(String) && !bdir.empty? && bdir.length <= 512 && bdir !~ %r{(^|/)\.\.(/|$)}
+        abort("invalid ui_surface.bundle_dir #{bdir.inspect}")
+      end
+      if ui.key?("icon")
+        icon = ui["icon"]
+        unless icon.is_a?(String) && !icon.empty? && icon.length <= 256 && icon !~ %r{(^|/)\.\.(/|$)}
+          abort("invalid ui_surface.icon #{icon.inspect}")
+        end
+      end
+    end
+    if data.key?("cold_start")
+      cs = data["cold_start"]
+      abort("cold_start must be an object") unless cs.is_a?(Hash)
+      cs_unknown = cs.keys - %w[kind label]
+      abort("unknown cold_start key(s): #{cs_unknown.join(", ")}") unless cs_unknown.empty?
+      unless %w[launchd app_bundle libexec].include?(cs["kind"])
+        abort("invalid cold_start.kind #{cs["kind"].inspect}")
+      end
+      if cs.key?("label")
+        lbl = cs["label"]
+        unless lbl.is_a?(String) && !lbl.empty? && lbl.length <= 128
+          abort("invalid cold_start.label #{lbl.inspect}")
+        end
+      end
     end
     if data.key?("config_file") && data["config_file"] != "#{sid}.toml"
       abort("config_file #{data["config_file"].inspect} must match #{sid}.toml")

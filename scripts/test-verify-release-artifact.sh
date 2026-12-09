@@ -222,6 +222,74 @@ JSON
   "purge_metadata": { "runtime_dir": "mux" }
 }
 JSON
+  elif [ "$mode" = "valid-nested" ]; then
+    cat > "${app_dir}/Contents/Resources/owo-component.json" <<'JSON'
+{
+  "schema_version": 1,
+  "service_id": "mux",
+  "display_name": "OwO Mux",
+  "binary_path": "Contents/MacOS/owo-mux",
+  "config_file": "mux.toml",
+  "default_policy_tier": "read-only",
+  "ui_surface": {
+    "surface": "mux",
+    "title": "OwO Mux",
+    "description": "Multiplexer UI",
+    "bundle_dir": "ui/mux",
+    "icon": "mux.svg"
+  },
+  "purge_metadata": {
+    "runtime_dir": "mux",
+    "bundle_id": "dev.constdecimalserrno.owo-mux",
+    "keychain_service": "owo-mux",
+    "tcc_reset": false
+  },
+  "cold_start": {
+    "kind": "app_bundle",
+    "label": "dev.constdecimalserrno.owo-mux"
+  }
+}
+JSON
+  elif [ "$mode" = "bad-ui-surface" ]; then
+    cat > "${app_dir}/Contents/Resources/owo-component.json" <<'JSON'
+{
+  "schema_version": 1,
+  "service_id": "mux",
+  "display_name": "OwO Mux",
+  "binary_path": "Contents/MacOS/owo-mux",
+  "default_policy_tier": "read-only",
+  "ui_surface": {
+    "surface": "mux",
+    "title": "OwO Mux",
+    "description": "Multiplexer UI",
+    "bundle_dir": "../escape"
+  },
+  "purge_metadata": { "runtime_dir": "mux" }
+}
+JSON
+  elif [ "$mode" = "bad-cold-start" ]; then
+    cat > "${app_dir}/Contents/Resources/owo-component.json" <<'JSON'
+{
+  "schema_version": 1,
+  "service_id": "mux",
+  "display_name": "OwO Mux",
+  "binary_path": "Contents/MacOS/owo-mux",
+  "default_policy_tier": "read-only",
+  "purge_metadata": { "runtime_dir": "mux" },
+  "cold_start": { "kind": "systemd" }
+}
+JSON
+  elif [ "$mode" = "bad-purge-meta" ]; then
+    cat > "${app_dir}/Contents/Resources/owo-component.json" <<'JSON'
+{
+  "schema_version": 1,
+  "service_id": "mux",
+  "display_name": "OwO Mux",
+  "binary_path": "Contents/MacOS/owo-mux",
+  "default_policy_tier": "read-only",
+  "purge_metadata": { "runtime_dir": "mux", "unknown_field": true }
+}
+JSON
   fi
 
   codesign --force --deep --sign - "$app_dir" >/dev/null 2>&1
@@ -406,6 +474,24 @@ DMG_INVALID_SHA="$(build_dmg_fixture "$DMG_INVALID" "$DMG_NAME" "invalid-manifes
 assert_fails "--verify-cask-bundle fails closed on non-conforming owo-component.json" \
   env PATH="${SHIM_VALID}:${PATH}" "$VERIFY_SCRIPT" \
   --repo "owo-mux" --artifact "$DMG_NAME" --sha256 "$DMG_INVALID_SHA" --dir "$DMG_INVALID" --verify-cask-bundle
+
+# Test 11b: --verify-cask-bundle validates nested ui_surface, cold_start, and purge_metadata fields
+DMG_NESTED_OK="${TEST_WORK}/dmg-nested-ok"
+DMG_NESTED_OK_SHA="$(build_dmg_fixture "$DMG_NESTED_OK" "$DMG_NAME" "valid-nested")"
+if env PATH="${SHIM_VALID}:${PATH}" "$VERIFY_SCRIPT" \
+  --repo "owo-mux" --artifact "$DMG_NAME" --sha256 "$DMG_NESTED_OK_SHA" --dir "$DMG_NESTED_OK" --verify-cask-bundle >/dev/null 2>&1; then
+  pass "--verify-cask-bundle accepts valid nested ui_surface, cold_start, and purge_metadata"
+else
+  fail "--verify-cask-bundle rejected valid nested owo-component.json"
+fi
+
+for bad_nested in bad-ui-surface bad-cold-start bad-purge-meta; do
+  DMG_BAD_NESTED="${TEST_WORK}/dmg-${bad_nested}"
+  DMG_BAD_NESTED_SHA="$(build_dmg_fixture "$DMG_BAD_NESTED" "$DMG_NAME" "$bad_nested")"
+  assert_fails "--verify-cask-bundle rejects ${bad_nested} in owo-component.json" \
+    env PATH="${SHIM_VALID}:${PATH}" "$VERIFY_SCRIPT" \
+    --repo "owo-mux" --artifact "$DMG_NAME" --sha256 "$DMG_BAD_NESTED_SHA" --dir "$DMG_BAD_NESTED" --verify-cask-bundle
+done
 
 # Test 12: --verify-cask-bundle fails closed when owo-component.json is tampered post-signing (real codesign detects tamper)
 DMG_TAMPERED="${TEST_WORK}/dmg-tampered"
