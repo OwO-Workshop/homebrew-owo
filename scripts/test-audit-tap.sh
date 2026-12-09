@@ -1125,6 +1125,31 @@ git -C "$TAP_FTMPL_BIN" add .
 assert_fails "rejects Formula/templates/*.rb.tmpl leaking a binary into bin/" \
   env OWO_TAP_AUDIT_TMPDIR="$TEST_WORK" /bin/bash "$AUDIT_SCRIPT" --tap-dir "$TAP_FTMPL_BIN"
 
+# Test 31: Preserves formula token basename for allowlisted Formula/templates/*.rb.tmpl
+TAP_FTMPL_ALLOW="${TEST_WORK}/tap-formula-tmpl-allowlisted"
+setup_fixture_tap "$TAP_FTMPL_ALLOW"
+mkdir -p -- "${TAP_FTMPL_ALLOW}/Formula/templates"
+cat > "${TAP_FTMPL_ALLOW}/Formula/templates/owo-monitor.rb.tmpl" <<'EOF'
+class OwoMonitor < Formula
+  desc "Staged allowlisted companion template"
+  homepage "https://github.com/OwO-Workshop/owo-harness"
+  url "__URL__"
+  sha256 "__SHA256__"
+  license "MIT"
+
+  depends_on arch: :arm64
+  depends_on :macos
+  depends_on "owo-workshop/owo/owo"
+
+  def install
+    libexec.install "bin/owo-monitor"
+  end
+end
+EOF
+git -C "$TAP_FTMPL_ALLOW" add .
+assert_passes "preserves formula token basename for allowlisted Formula/templates/owo-monitor.rb.tmpl" \
+  env OWO_TAP_AUDIT_TMPDIR="$TEST_WORK" /bin/bash "$AUDIT_SCRIPT" --tap-dir "$TAP_FTMPL_ALLOW"
+
 printf 'Summary: %d passed, %d failed\n' "$PASS_COUNT" "$FAIL_COUNT"
 if [ "$FAIL_COUNT" -ne 0 ]; then
   exit 1

@@ -383,8 +383,13 @@ check_ruby_policy() {
               i += 1
               next
             end
-            if in_caveats || in_test || line.lstrip.start_with?("#")
-              if (m = line.match(/<<[-~]?[\x27"]?([A-Z_]+)[\x27"]?/))
+            if line.lstrip.start_with?("#")
+              i += 1
+              next
+            end
+            if in_caveats || in_test
+              code_skip = line.sub(/(?:^|\s)#.*$/, "")
+              if (m = code_skip.match(/<<[-~]?[\x27"]?([A-Z_]+)[\x27"]?/))
                 in_heredoc = m[1]
               end
               i += 1
@@ -414,6 +419,16 @@ check_ruby_policy() {
               end
               unless data.is_a?(Hash)
                 warn "#{path}:#{start_line}: component manifest must be a JSON object"
+                exit 1
+              end
+              allowed_keys = %w[
+                schema_version service_id display_name binary_path direct_socket
+                config_file config_schema_path ui_surface default_policy_tier
+                purge_metadata cold_start
+              ]
+              unknown_keys = data.keys - allowed_keys
+              unless unknown_keys.empty?
+                warn "#{path}:#{start_line}: unknown component manifest key(s): #{unknown_keys.join(", ")}"
                 exit 1
               end
               unless data["schema_version"] == 1
@@ -452,10 +467,10 @@ check_ruby_policy() {
                 warn "#{path}:#{start_line}: config_file #{data["config_file"].inspect} must match #{sid}.toml"
                 exit 1
               end
-              %w[direct_socket config_schema_path].each do |opt_path_key|
+              { "direct_socket" => 103, "config_schema_path" => 512 }.each do |opt_path_key, max_len|
                 next unless data.key?(opt_path_key)
                 v = data[opt_path_key]
-                unless v.is_a?(String) && !v.empty? && v !~ %r{(^|/)\.\.(/|$)}
+                unless v.is_a?(String) && !v.empty? && v.length <= max_len && v !~ %r{(^|/)\.\.(/|$)}
                   warn "#{path}:#{start_line}: invalid #{opt_path_key} #{v.inspect}"
                   exit 1
                 end
@@ -464,7 +479,7 @@ check_ruby_policy() {
               next
             end
 
-            if (m = line.match(/<<[-~]?[\x27"]?([A-Z_]+)[\x27"]?/))
+            if (m = code.match(/<<[-~]?[\x27"]?([A-Z_]+)[\x27"]?/))
               in_heredoc = m[1]
             end
             i += 1
@@ -713,9 +728,9 @@ while IFS= read -r ft_file; do
     FORMULA_TMPL_TOKENS="${FORMULA_TMPL_TOKENS} ${f_base}"
   fi
   ft_stage_tap="${AUDIT_WORK}/formula-tmpl-${f_base}"
-  mkdir -p -- "${ft_stage_tap}/Formula"
+  mkdir -p -- "${ft_stage_tap}/Formula" "${AUDIT_WORK}/formula-templates"
   cp -- "$ft_file" "${ft_stage_tap}/Formula/${f_base}.rb"
-  ft_rendered="${AUDIT_WORK}/formula-tmpl-${f_base}.rb"
+  ft_rendered="${AUDIT_WORK}/formula-templates/${f_base}.rb"
   if ! "${SCRIPT_DIR}/bump-formula.sh" \
     --tap-dir "$ft_stage_tap" \
     --formula "$f_base" \
@@ -760,7 +775,6 @@ fi
 
 TMPL_COUNT=0
 TMPL_TOKENS=""
-DUMMY_SHA="0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 while IFS= read -r t_file; do
   [ -z "$t_file" ] && continue
   TMPL_COUNT=$((TMPL_COUNT + 1))
