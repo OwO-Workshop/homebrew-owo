@@ -217,7 +217,7 @@ if ! grep -qE '^[[:space:]]*depends_on[[:space:]]+arch:[[:space:]]*:arm64([[:spa
 fi
 
 case "$FORMULA_NAME" in
-  owo|owo-mcp)
+  owo)
     ;;
   *)
     if ! grep -qE '^[[:space:]]*depends_on[[:space:]]+"(owo-workshop/owo/)?owo"[[:space:]]*$' "$TMP_STAGE"; then

@@ -692,6 +692,96 @@ git -C "$TAP_POSTFLIGHT" add .
 assert_fails "continues rejecting preflight/postflight hooks" \
   env OWO_TAP_AUDIT_TMPDIR="$TEST_WORK" /bin/bash "$AUDIT_SCRIPT" --tap-dir "$TAP_POSTFLIGHT"
 
+# Test 19: Rejects reintroduced Formula/owo-mcp.rb
+TAP_MCP_LIVE="${TEST_WORK}/tap-retired-owo-mcp-live"
+setup_fixture_tap "$TAP_MCP_LIVE"
+cat > "${TAP_MCP_LIVE}/Formula/owo-mcp.rb" <<'EOF'
+class OwoMcp < Formula
+  desc "Retired standalone MCP router"
+  homepage "https://github.com/OwO-Workshop/owo-control"
+  url "https://github.com/OwO-Workshop/owo-control/releases/download/v0.1.0/owo-mcp-0.1.0-aarch64-apple-darwin.tar.gz"
+  sha256 "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  license "Apache-2.0"
+
+  depends_on arch: :arm64
+  depends_on :macos
+  depends_on "owo-workshop/owo/owo"
+
+  def install
+    libexec.install "owo-mcp"
+  end
+end
+EOF
+git -C "$TAP_MCP_LIVE" add .
+assert_fails "rejects reintroduced Formula/owo-mcp.rb" \
+  env OWO_TAP_AUDIT_TMPDIR="$TEST_WORK" /bin/bash "$AUDIT_SCRIPT" --tap-dir "$TAP_MCP_LIVE"
+
+# Test 20: Rejects reintroduced Formula/templates/owo-mcp.rb.tmpl
+TAP_MCP_TMPL="${TEST_WORK}/tap-retired-owo-mcp-tmpl"
+setup_fixture_tap "$TAP_MCP_TMPL"
+mkdir -p -- "${TAP_MCP_TMPL}/Formula/templates"
+printf '# retired template\n' > "${TAP_MCP_TMPL}/Formula/templates/owo-mcp.rb.tmpl"
+git -C "$TAP_MCP_TMPL" add .
+assert_fails "rejects reintroduced Formula/templates/owo-mcp.rb.tmpl" \
+  env OWO_TAP_AUDIT_TMPDIR="$TEST_WORK" /bin/bash "$AUDIT_SCRIPT" --tap-dir "$TAP_MCP_TMPL"
+
+# Test 21: Rejects reintroduced Formula/owo-cad-mcp.rb
+TAP_CAD_MCP_LIVE="${TEST_WORK}/tap-retired-owo-cad-mcp-live"
+setup_fixture_tap "$TAP_CAD_MCP_LIVE"
+cat > "${TAP_CAD_MCP_LIVE}/Formula/owo-cad-mcp.rb" <<'EOF'
+class OwoCadMcp < Formula
+  desc "Retired standalone CAD MCP router"
+  homepage "https://github.com/OwO-Workshop/owo-maker"
+  url "https://github.com/OwO-Workshop/owo-maker/releases/download/v0.1.0/owo-cad-mcp-0.1.0-aarch64-apple-darwin.tar.gz"
+  sha256 "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  license "Apache-2.0"
+
+  depends_on arch: :arm64
+  depends_on :macos
+  depends_on "owo-workshop/owo/owo"
+
+  def install
+    libexec.install "owo-cad-mcp"
+  end
+end
+EOF
+git -C "$TAP_CAD_MCP_LIVE" add .
+assert_fails "rejects reintroduced Formula/owo-cad-mcp.rb" \
+  env OWO_TAP_AUDIT_TMPDIR="$TEST_WORK" /bin/bash "$AUDIT_SCRIPT" --tap-dir "$TAP_CAD_MCP_LIVE"
+
+# Test 22: Rejects reintroduced Formula/templates/owo-cad-mcp.rb.tmpl
+TAP_CAD_MCP_TMPL="${TEST_WORK}/tap-retired-owo-cad-mcp-tmpl"
+setup_fixture_tap "$TAP_CAD_MCP_TMPL"
+mkdir -p -- "${TAP_CAD_MCP_TMPL}/Formula/templates"
+printf '# retired template\n' > "${TAP_CAD_MCP_TMPL}/Formula/templates/owo-cad-mcp.rb.tmpl"
+git -C "$TAP_CAD_MCP_TMPL" add .
+assert_fails "rejects reintroduced Formula/templates/owo-cad-mcp.rb.tmpl" \
+  env OWO_TAP_AUDIT_TMPDIR="$TEST_WORK" /bin/bash "$AUDIT_SCRIPT" --tap-dir "$TAP_CAD_MCP_TMPL"
+
+# Test 23: Rejects legacy bin/ installs in owo-harness (no #32 allowlist)
+TAP_LEGACY_HARNESS="${TEST_WORK}/tap-legacy-harness-bin"
+setup_fixture_tap "$TAP_LEGACY_HARNESS"
+cat > "${TAP_LEGACY_HARNESS}/Formula/owo-harness.rb" <<'EOF'
+class OwoHarness < Formula
+  desc "Legacy harness installing into bin/"
+  homepage "https://github.com/OwO-Workshop/owo-harness"
+  url "https://github.com/OwO-Workshop/owo-harness/releases/download/v0.2.3/owo-harness-0.2.3.tar.gz"
+  sha256 "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  license "MIT"
+
+  depends_on arch: :arm64
+  depends_on :macos
+  depends_on "owo-workshop/owo/owo"
+
+  def install
+    (bin/"owo-harness-init").write "#!/bin/sh\n"
+  end
+end
+EOF
+git -C "$TAP_LEGACY_HARNESS" add .
+assert_fails "rejects owo-harness formula installing into bin/ (allowlist removed)" \
+  env OWO_TAP_AUDIT_TMPDIR="$TEST_WORK" /bin/bash "$AUDIT_SCRIPT" --tap-dir "$TAP_LEGACY_HARNESS"
+
 printf 'Summary: %d passed, %d failed\n' "$PASS_COUNT" "$FAIL_COUNT"
 if [ "$FAIL_COUNT" -ne 0 ]; then
   exit 1

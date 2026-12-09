@@ -203,6 +203,16 @@ EOF
 assert_fails "rejects formula with forced sibling OwO dependency" \
   "$BUMP_SCRIPT" --tap-dir "$TAP3" --formula owo-sibling --url "https://github.com/OwO-Workshop/owo-print/releases/download/v0.2.0/owo-print-0.2.0-aarch64-apple-darwin.tar.gz" --sha256 "$VALID_SHA2"
 
+cat > "${TAP3}/Formula/owo-mcp.rb" <<'EOF'
+class OwoMcp < Formula
+  url "https://github.com/OwO-Workshop/owo-control/releases/download/v0.1.0/owo-mcp-0.1.0-aarch64-apple-darwin.tar.gz"
+  sha256 "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  depends_on arch: :arm64
+end
+EOF
+assert_fails "rejects owo-mcp missing depends_on owo (no longer exempted)" \
+  "$BUMP_SCRIPT" --tap-dir "$TAP3" --formula owo-mcp --url "https://github.com/OwO-Workshop/owo-control/releases/download/v0.2.0/owo-mcp-0.2.0-aarch64-apple-darwin.tar.gz" --sha256 "$VALID_SHA2"
+
 printf 'Summary: %d passed, %d failed\n' "$PASS_COUNT" "$FAIL_COUNT"
 if [ "$FAIL_COUNT" -ne 0 ]; then
   exit 1
