@@ -71,7 +71,6 @@ class OwoPrint < Formula
 
       To opt in to launchd socket activation (never enabled silently on install):
         owo daemon install print
-        brew services start owo-print
 
       Printer profiles live in ~/.config/owo/print.toml; printer access codes
       live only in the macOS Keychain, never in that file.
@@ -80,16 +79,6 @@ class OwoPrint < Formula
         owo mcp --service print
         owo ui print
     EOS
-  end
-
-  service do
-    run [opt_libexec/"owo-printd", "--launchd"]
-    name macos: "dev.constdecimalserrno.owo-printd"
-    keep_alive false
-    run_at_load false
-    process_type :standard
-    throttle_interval 1
-    stop_timeout 5
   end
 
   test do

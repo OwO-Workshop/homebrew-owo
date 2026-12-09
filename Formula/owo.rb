@@ -132,23 +132,12 @@ class Owo < Formula
 
       To opt in to launchd socket activation (never enabled silently on install):
         owo daemon install
-        brew services start owo
 
       Inspect installed OwO components, open the local WebView UI, or inspect MCP:
         owo status
         owo ui
         owo mcp print --agent all
     EOS
-  end
-
-  service do
-    run [opt_libexec/"owod", "--launchd", "--idle-timeout-secs", "120"]
-    name macos: "dev.constdecimalserrno.owod"
-    keep_alive false
-    run_at_load false
-    process_type :standard
-    throttle_interval 1
-    stop_timeout 5
   end
 
   test do

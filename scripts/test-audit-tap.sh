@@ -167,16 +167,6 @@ class Owo < Formula
     XML
   end
 
-  service do
-    run [opt_libexec/"owod", "--launchd", "--idle-timeout-secs", "120"]
-    name macos: "dev.constdecimalserrno.owod"
-    keep_alive false
-    run_at_load false
-    process_type :standard
-    throttle_interval 1
-    stop_timeout 5
-  end
-
   def caveats
     <<~EOS
       Only bin/owo is linked on PATH; helpers live in #{opt_libexec}.
@@ -247,16 +237,6 @@ class OwoPrint < Formula
     XML
   end
 
-  service do
-    run [opt_libexec/"owo-printd", "--launchd"]
-    name macos: "dev.constdecimalserrno.owo-printd"
-    keep_alive false
-    run_at_load false
-    process_type :standard
-    throttle_interval 1
-    stop_timeout 5
-  end
-
   def caveats
     <<~EOS
       owo-printd lives in #{opt_libexec}/owo-printd (never bin/).
@@ -324,16 +304,6 @@ class OwoMaker < Formula
       </dict>
       </plist>
     XML
-  end
-
-  service do
-    run [opt_libexec/"owo-maker", "serve", "--launchd"]
-    name macos: "dev.constdecimalserrno.owo-maker"
-    keep_alive false
-    run_at_load false
-    process_type :standard
-    throttle_interval 1
-    stop_timeout 5
   end
 
   test do
@@ -665,7 +635,7 @@ assert_fails "rejects KeepAlive = true in daemon plist template" \
 # Test 15: Rejects keep_alive true in service do block
 TAP_KA_SVC="${TEST_WORK}/tap-keepalive-service"
 setup_fixture_tap "$TAP_KA_SVC"
-sed -i '' 's/keep_alive false/keep_alive true/' "${TAP_KA_SVC}/Formula/owo-print.rb"
+ruby -i -e 's = ARGF.read; puts s.sub(/^  test do\b/, "  service do\n    run [opt_libexec/\"owo-printd\", \"--launchd\"]\n    keep_alive true\n    run_at_load false\n  end\n\n  test do")' "${TAP_KA_SVC}/Formula/owo-print.rb"
 git -C "$TAP_KA_SVC" add .
 assert_fails "rejects keep_alive true in service do block" \
   env OWO_TAP_AUDIT_TMPDIR="$TEST_WORK" /bin/bash "$AUDIT_SCRIPT" --tap-dir "$TAP_KA_SVC"

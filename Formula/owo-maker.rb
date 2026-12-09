@@ -72,7 +72,6 @@ class OwoMaker < Formula
 
       To opt in to launchd socket activation (never enabled silently on install):
         owo daemon install maker
-        brew services start owo-maker
 
       Config lives in ~/.config/owo/maker.toml (0600).
       Invoke OwO Maker through the unified `owo` CLI, MCP bridge, or WebView:
@@ -80,16 +79,6 @@ class OwoMaker < Formula
         owo mcp --service maker
         owo ui maker
     EOS
-  end
-
-  service do
-    run [opt_libexec/"owo-maker", "serve", "--launchd"]
-    name macos: "dev.constdecimalserrno.owo-maker"
-    keep_alive false
-    run_at_load false
-    process_type :standard
-    throttle_interval 1
-    stop_timeout 5
   end
 
   test do

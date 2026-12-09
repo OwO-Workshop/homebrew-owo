@@ -270,75 +270,91 @@ check_ruby_policy() {
     fi
   fi
 
-  # 7. Socket-activated launchd service block policy for daemon formulae
+  # 7. Socket-activated launchd service block policy (fail closed if any formula
+  #    declares a service do block with keep_alive != false, run_at_load != false,
+  #    or a bin/ path instead of opt_libexec/).
   if [ "$kind" = "formula" ]; then
-    case "$token" in
-      owo|owo-print|owo-maker)
-        if ruby -e '
-          path = ARGV[0]
-          lines = File.readlines(path)
-          in_service = false
-          has_service = false
+    if ruby -e '
+      path = ARGV[0]
+      in_heredoc = nil
+      in_caveats = false
+      in_test = false
+      in_service = false
+      has_keep_alive_false = false
+      has_run_at_load_false = false
+      File.readlines(path).each_with_index do |line, idx|
+        if in_heredoc
+          in_heredoc = nil if line.strip == in_heredoc
+          next
+        end
+        if line =~ /^\s*def caveats\b/
+          in_caveats = true
+        elsif line =~ /^\s*test do\b/
+          in_test = true
+        end
+        if (m = line.match(/<<[-~]?[\x27"]?([A-Z_]+)[\x27"]?/))
+          in_heredoc = m[1]
+          next
+        end
+        if (in_caveats || in_test) && line =~ /^  end\s*$/
+          in_caveats = false
+          in_test = false
+          next
+        end
+        next if in_caveats || in_test || line.lstrip.start_with?("#")
+
+        if line =~ /^\s*service\s+do\b/
+          in_service = true
           has_keep_alive_false = false
           has_run_at_load_false = false
-          lines.each_with_index do |line, idx|
-            if line =~ /^\s*service\s+do\b/
-              in_service = true
-              has_service = true
-              next
-            end
-            if in_service && line =~ /^  end\s*$/
-              in_service = false
-              next
-            end
-            next unless in_service
-            code = line.sub(/\s+#.*$/, "")
-            if code =~ /\bkeep_alive\s+false\b/
-              has_keep_alive_false = true
-            elsif code =~ /\bkeep_alive\b/
-              warn "#{path}:#{idx + 1}: socket-activated daemon service must set keep_alive false (found: #{code.strip})"
-              exit 1
-            end
-            if code =~ /\brun_at_load\s+false\b/
-              has_run_at_load_false = true
-            elsif code =~ /\brun_at_load\b/
-              warn "#{path}:#{idx + 1}: socket-activated daemon service must set run_at_load false (found: #{code.strip})"
-              exit 1
-            end
-            if code =~ /\bopt_bin\b|\bbin\s*(?:\.|\/)/
-              warn "#{path}:#{idx + 1}: daemon service must point to opt_libexec, not bin/ (found: #{code.strip})"
-              exit 1
-            end
-          end
-          unless has_service
-            warn "#{path}: missing required socket-activated service do block"
-            exit 1
-          end
+          next
+        end
+        if in_service && line =~ /^  end\s*$/
           unless has_keep_alive_false
-            warn "#{path}: service do block must explicitly set keep_alive false"
+            warn "#{path}:#{idx + 1}: service do block must explicitly set keep_alive false"
             exit 1
           end
           unless has_run_at_load_false
-            warn "#{path}: service do block must explicitly set run_at_load false"
+            warn "#{path}:#{idx + 1}: service do block must explicitly set run_at_load false"
             exit 1
           end
-        ' "$file"; then
-          :
-        else
-          fail "${file}: violates launchd socket-activated service block policy"
-        fi
-        ;;
-    esac
+          in_service = false
+          next
+        end
+        next unless in_service
+        code = line.sub(/(?:^|\s)#.*$/, "")
+        if code =~ /^\s*keep_alive\s+false\s*$/
+          has_keep_alive_false = true
+        elsif code =~ /\bkeep_alive\b/
+          warn "#{path}:#{idx + 1}: socket-activated daemon service must set keep_alive false (found: #{code.strip})"
+          exit 1
+        end
+        if code =~ /^\s*run_at_load\s+false\s*$/
+          has_run_at_load_false = true
+        elsif code =~ /\brun_at_load\b/
+          warn "#{path}:#{idx + 1}: socket-activated daemon service must set run_at_load false (found: #{code.strip})"
+          exit 1
+        end
+        if code =~ /\bopt_bin\b|\bbin\s*(?:\.|\/)/
+          warn "#{path}:#{idx + 1}: daemon service must point to opt_libexec, not bin/ (found: #{code.strip})"
+          exit 1
+        end
+      end
+    ' "$file"; then
+      :
+    else
+      fail "${file}: violates launchd socket-activated service block policy"
+    fi
   fi
 }
 
 check_launchd_plists() {
   local plist_count=0
-  local seen_labels_file="${AUDIT_WORK}/seen-plist-labels.txt"
+  local seen_labels_file="${AUDIT_WORK}/seen-plist-labels.tsv"
   : > "$seen_labels_file"
 
-  # Extract inline <<~XML ... XML plist templates from live Formula/*.rb and
-  # collect any standalone *.plist / *.plist.tmpl files in the tap.
+  # Extract inline plist heredocs from live Formula/*.rb and collect any
+  # standalone *.plist / *.plist.tmpl files in the tap.
   local plist_manifest="${AUDIT_WORK}/plist-manifest.tsv"
   : > "$plist_manifest"
 
@@ -350,7 +366,7 @@ check_launchd_plists() {
         lines = File.readlines(f_path)
         i = 0
         while i < lines.length
-          if (m = lines[i].match(/<<[-~]?[\x27"]?(XML|PLIST)[\x27"]?/))
+          if (m = lines[i].match(/<<[-~]?[\x27"]?([A-Z_]+)[\x27"]?/))
             delim = m[1]
             start_line = i + 1
             buf = []
@@ -367,7 +383,8 @@ check_launchd_plists() {
                 .gsub(/#\{opt_libexec\}/, "/opt/homebrew/opt/owo/libexec")
                 .gsub(/__[A-Z0-9_]+__/, "/opt/homebrew/var/owo/placeholder")
               File.write(out_path, rendered)
-              File.open(manifest_path, "a") { |mf| mf.puts("#{f_path}:#{start_line}\t#{out_path}") }
+              source_token = File.basename(f_path)
+              File.open(manifest_path, "a") { |mf| mf.puts("#{source_token}\t#{f_path}:#{start_line}\t#{out_path}") }
             end
           end
           i += 1
@@ -389,12 +406,12 @@ check_launchd_plists() {
         .gsub(/__[A-Z0-9_]+__/, "/opt/homebrew/var/owo/placeholder")
       File.write(dst, rendered)
     ' "$p_file" "$rendered_standalone"
-    printf '%s\t%s\n' "$p_file" "$rendered_standalone" >> "$plist_manifest"
+    printf 'standalone\t%s\t%s\n' "$p_file" "$rendered_standalone" >> "$plist_manifest"
   done < <(find "$TAP_DIR" \
     \( -path "${TAP_DIR}/.git" -o -path "${TAP_DIR}/.owo-spec" -o -path "${TAP_DIR}/.audit-tmp" -o -path "${TAP_DIR}/.test-tmp" \) -prune \
     -o -type f \( -name '*.plist' -o -name '*.plist.tmpl' \) -print | LC_ALL=C sort)
 
-  while IFS=$'\t' read -r src_label rendered_path; do
+  while IFS=$'\t' read -r source_token src_label rendered_path; do
     [ -z "$src_label" ] && continue
     plist_count=$((plist_count + 1))
     if ! plutil -lint "$rendered_path" >/dev/null 2>&1; then
@@ -403,7 +420,7 @@ check_launchd_plists() {
       continue
     fi
     if ! ruby -rjson -e '
-      src_label, rendered_path, seen_file = ARGV
+      source_token, src_label, rendered_path, seen_file = ARGV
       json_str = IO.popen(["plutil", "-convert", "json", "-o", "-", rendered_path], &:read)
       unless $?.success?
         warn "#{src_label}: plutil -convert json failed"
@@ -411,29 +428,33 @@ check_launchd_plists() {
       end
       data = JSON.parse(json_str)
       label = data["Label"].to_s
-      File.open(seen_file, "a") { |sf| sf.puts(label) } unless label.empty?
+      File.open(seen_file, "a") { |sf| sf.puts("#{source_token}\t#{label}") } unless label.empty?
 
       sockets = data["Sockets"]
       if sockets.is_a?(Hash)
-        sockets.each do |sock_name, sock_def|
-          next unless sock_def.is_a?(Hash)
-          mode = sock_def["SockPathMode"]
-          if mode == 600
-            warn "#{src_label} (#{label}/#{sock_name}): forbidden SockPathMode=600 (octal mistake; must be decimal 384 for 0o600)"
-            exit 1
-          end
-          if !mode.nil? && mode != 384
-            warn "#{src_label} (#{label}/#{sock_name}): SockPathMode must be decimal 384 (0o600), got #{mode.inspect}"
-            exit 1
-          end
-          if sock_def["SockFamily"] == "Unix"
-            if mode != 384
-              warn "#{src_label} (#{label}/#{sock_name}): Unix socket missing required SockPathMode=384"
+        sockets.each do |sock_name, raw_def|
+          sock_defs = raw_def.is_a?(Array) ? raw_def : [raw_def]
+          sock_defs.each do |sock_def|
+            next unless sock_def.is_a?(Hash)
+            mode = sock_def["SockPathMode"]
+            if mode == 600
+              warn "#{src_label} (#{label}/#{sock_name}): forbidden SockPathMode=600 (octal mistake; must be decimal 384 for 0o600)"
               exit 1
             end
-            if sock_def["SockPathName"].to_s.empty?
-              warn "#{src_label} (#{label}/#{sock_name}): Unix socket missing SockPathName"
+            if !mode.nil? && mode != 384
+              warn "#{src_label} (#{label}/#{sock_name}): SockPathMode must be decimal 384 (0o600), got #{mode.inspect}"
               exit 1
+            end
+            is_unix = sock_def["SockFamily"] == "Unix" || !sock_def["SockPathName"].to_s.empty?
+            if is_unix
+              if mode != 384
+                warn "#{src_label} (#{label}/#{sock_name}): Unix socket missing required SockPathMode=384"
+                exit 1
+              end
+              if sock_def["SockPathName"].to_s.empty?
+                warn "#{src_label} (#{label}/#{sock_name}): Unix socket missing SockPathName"
+                exit 1
+              end
             end
           end
         end
@@ -458,28 +479,40 @@ check_launchd_plists() {
           warn "#{src_label} (#{label}): socket-activated daemon plist must define Sockets"
           exit 1
         end
+        prog_args = data["ProgramArguments"]
+        if !prog_args.is_a?(Array) || prog_args.empty? || !prog_args[0].to_s.include?("/libexec/")
+          warn "#{src_label} (#{label}): ProgramArguments[0] must point to opt_libexec/<daemon> (got #{prog_args.inspect})"
+          exit 1
+        end
       end
-    ' "$src_label" "$rendered_path" "$seen_labels_file"; then
+    ' "$source_token" "$src_label" "$rendered_path" "$seen_labels_file"; then
       fail "${src_label}: launchd plist policy check failed"
     fi
   done < "$plist_manifest"
 
   # Ensure every present daemon formula stages its required plist template(s)
+  # exactly once (owned by that formula).
   if [ -f "${TAP_DIR}/Formula/owo.rb" ]; then
     for req_label in dev.constdecimalserrno.owod dev.constdecimalserrno.owo-hw-broker; do
-      if ! grep -qxF "$req_label" "$seen_labels_file"; then
-        fail "Formula/owo.rb: missing required launchd plist template for ${req_label}"
+      local count
+      count="$(grep -cxF "$(printf 'owo.rb\t%s' "$req_label")" "$seen_labels_file" || true)"
+      if [ "$count" -ne 1 ]; then
+        fail "Formula/owo.rb: expected exactly 1 launchd plist template for ${req_label} (found ${count})"
       fi
     done
   fi
   if [ -f "${TAP_DIR}/Formula/owo-print.rb" ]; then
-    if ! grep -qxF "dev.constdecimalserrno.owo-printd" "$seen_labels_file"; then
-      fail "Formula/owo-print.rb: missing required launchd plist template for dev.constdecimalserrno.owo-printd"
+    local print_count
+    print_count="$(grep -cxF "$(printf 'owo-print.rb\t%s' "dev.constdecimalserrno.owo-printd")" "$seen_labels_file" || true)"
+    if [ "$print_count" -ne 1 ]; then
+      fail "Formula/owo-print.rb: expected exactly 1 launchd plist template for dev.constdecimalserrno.owo-printd (found ${print_count})"
     fi
   fi
   if [ -f "${TAP_DIR}/Formula/owo-maker.rb" ]; then
-    if ! grep -qxF "dev.constdecimalserrno.owo-maker" "$seen_labels_file"; then
-      fail "Formula/owo-maker.rb: missing required launchd plist template for dev.constdecimalserrno.owo-maker"
+    local maker_count
+    maker_count="$(grep -cxF "$(printf 'owo-maker.rb\t%s' "dev.constdecimalserrno.owo-maker")" "$seen_labels_file" || true)"
+    if [ "$maker_count" -ne 1 ]; then
+      fail "Formula/owo-maker.rb: expected exactly 1 launchd plist template for dev.constdecimalserrno.owo-maker (found ${maker_count})"
     fi
   fi
 
