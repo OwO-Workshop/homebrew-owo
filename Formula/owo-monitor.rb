@@ -10,18 +10,19 @@ class OwoMonitor < Formula
   depends_on "owo-workshop/owo/owo"
 
   def install
-    bin.install "bin/owo-monitor"
+    libexec.install "bin/owo-monitor"
   end
 
   def caveats
     <<~EOS
-      statusline.py no longer ships in this formula's libexec. If your status line
-      ran #{opt_libexec}/statusline.py, install OwO-Workshop/owo/owo-statusline and
-      point it at #{HOMEBREW_PREFIX}/bin/owo-statusline instead.
+      `owo-monitor` is installed off PATH at #{opt_libexec}/owo-monitor
+      (invoked via `owo monitor` / `owo harness`).
     EOS
   end
 
   test do
-    assert_match "arm64", shell_output("file #{bin}/owo-monitor")
+    assert_path_exists libexec/"owo-monitor"
+    assert_predicate libexec/"owo-monitor", :executable?
+    assert_match "arm64", shell_output("file #{libexec}/owo-monitor")
   end
 end

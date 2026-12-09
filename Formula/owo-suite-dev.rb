@@ -44,6 +44,6 @@ class OwoSuiteDev < Formula
     assert_match "profile=dev", (pkgshare/"suite.txt").read
     assert_path_exists formula_opt_bin("owo-workshop/owo/owo")/"owo"
     assert_path_exists formula_opt_bin("owo-workshop/owo/owo-harness")/"owo-harness-init"
-    assert_path_exists formula_opt_bin("owo-workshop/owo/owo-monitor")/"owo-monitor"
+    assert_path_exists formula_opt_libexec("owo-workshop/owo/owo-monitor")/"owo-monitor"
   end
 end

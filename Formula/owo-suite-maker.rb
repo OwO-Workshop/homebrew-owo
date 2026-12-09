@@ -41,7 +41,7 @@ class OwoSuiteMaker < Formula
     assert_path_exists pkgshare/"suite.txt"
     assert_match "profile=maker", (pkgshare/"suite.txt").read
     assert_path_exists formula_opt_bin("owo-workshop/owo/owo")/"owo"
-    assert_path_exists formula_opt_bin("owo-workshop/owo/owo-maker")/"owo-maker"
-    assert_path_exists formula_opt_bin("owo-workshop/owo/owo-print")/"owo-print"
+    assert_path_exists formula_opt_libexec("owo-workshop/owo/owo-maker")/"owo-maker"
+    assert_path_exists formula_opt_libexec("owo-workshop/owo/owo-print")/"owo-printd"
   end
 end
