@@ -117,8 +117,8 @@ check_ruby_policy() {
     fi
   fi
 
-  # 3. Must NOT contain preflight/postflight blocks
-  if grep -qE '^[[:space:]]*(pre|post)flight[[:space:]]+do' "$file"; then
+  # 3. Must NOT contain preflight/postflight (or uninstall_pre/postflight) blocks
+  if grep -qE '^[[:space:]]*(uninstall_)?(pre|post)flight([[:space:]]+do|[[:space:]]*\{)' "$file"; then
     fail "${file}: forbidden preflight/postflight block"
   fi
 
@@ -170,6 +170,38 @@ check_ruby_policy() {
     fi
     if ! grep -qE '^[[:space:]]*zap[[:space:]]+trash:' "$file"; then
       fail "${file}: missing required zap trash: stanza"
+    fi
+    if ruby -e '
+      path = ARGV[0]
+      in_heredoc = nil
+      in_caveats = false
+      File.readlines(path).each_with_index do |line, idx|
+        if in_heredoc
+          in_heredoc = nil if line.strip == in_heredoc
+          next
+        end
+        if line =~ /^\s*caveats\s+do\b/
+          in_caveats = true
+        end
+        if (m = line.match(/<<[-~]?[\x27"]?([A-Z_]+)[\x27"]?/))
+          in_heredoc = m[1]
+          next
+        end
+        if in_caveats && line =~ /^  end\s*$/
+          in_caveats = false
+          next
+        end
+        next if in_caveats || line.lstrip.start_with?("#")
+        code = line.sub(/(?:^|\s)#.*$/, "")
+        if code =~ %r{Contents/Resources\b|\bowo-component\.json\b}
+          warn "#{path}:#{idx + 1}: Cask must not mutate or extract from .app/Contents/Resources/ (preserves code-signed owo-component.json)"
+          exit 1
+        end
+      end
+    ' "$file"; then
+      :
+    else
+      fail "${file}: forbidden .app/Contents/Resources/ reference or mutation in Cask"
     fi
   fi
 

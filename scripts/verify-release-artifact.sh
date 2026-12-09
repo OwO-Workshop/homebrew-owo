@@ -9,10 +9,19 @@ REPO=""
 ARTIFACT=""
 SHA256=""
 WORK_DIR=""
+VERIFY_CASK_BUNDLE="0"
+MOUNT_DIR=""
+
+cleanup() {
+  if [ -n "${MOUNT_DIR:-}" ] && [ -d "$MOUNT_DIR" ]; then
+    hdiutil detach -force "$MOUNT_DIR" >/dev/null 2>&1 || true
+  fi
+}
+trap cleanup EXIT INT TERM
 
 usage() {
   cat <<'EOF'
-Usage: verify-release-artifact.sh --repo <repo> --artifact <file> --sha256 <64-hex> --dir <dir>
+Usage: verify-release-artifact.sh --repo <repo> --artifact <file> --sha256 <64-hex> --dir <dir> [--verify-cask-bundle]
 
 Fails closed unless all of the following hold:
   1. <dir>/<artifact>, <dir>/SHA256SUMS.txt, <dir>/<artifact>.sigstore.json,
@@ -21,6 +30,9 @@ Fails closed unless all of the following hold:
   3. shasum -a 256 -c verifies <artifact> against --sha256.
   4. gh attestation verify --repo OwO-Workshop/<repo> passes for both
      <artifact> and SHA256SUMS.txt.
+  5. When --verify-cask-bundle is set: <artifact> is a .dmg whose mounted
+     *.app bundle contains a valid Contents/Resources/owo-component.json and
+     passes codesign --verify --deep --strict.
 EOF
 }
 
@@ -50,6 +62,10 @@ while [ "$#" -gt 0 ]; do
       [ "$#" -ge 2 ] || die "--dir requires a directory"
       WORK_DIR="$2"
       shift 2
+      ;;
+    --verify-cask-bundle)
+      VERIFY_CASK_BUNDLE="1"
+      shift
       ;;
     -h|--help)
       usage
@@ -137,5 +153,107 @@ gh attestation verify "$ARTIFACT_PATH" --repo "OwO-Workshop/${REPO}" --bundle "$
   || die "gh attestation verify failed for ${ARTIFACT} (OwO-Workshop/${REPO})"
 gh attestation verify "$SUMS_PATH" --repo "OwO-Workshop/${REPO}" --bundle "$SUMS_BUNDLE" >/dev/null \
   || die "gh attestation verify failed for SHA256SUMS.txt (OwO-Workshop/${REPO})"
+
+if [ "$VERIFY_CASK_BUNDLE" = "1" ]; then
+  case "$ARTIFACT" in
+    *.dmg) ;;
+    *)
+      die "--verify-cask-bundle requires a .dmg artifact (got ${ARTIFACT})"
+      ;;
+  esac
+
+  command -v hdiutil >/dev/null 2>&1 || die "hdiutil is required for --verify-cask-bundle"
+  command -v plutil >/dev/null 2>&1 || die "plutil is required for --verify-cask-bundle"
+  command -v codesign >/dev/null 2>&1 || die "codesign is required for --verify-cask-bundle"
+  command -v ruby >/dev/null 2>&1 || die "ruby is required for --verify-cask-bundle"
+
+  ATTACH_PLIST="$(hdiutil attach -nobrowse -readonly -plist "$ARTIFACT_PATH")" \
+    || die "hdiutil attach failed for ${ARTIFACT}"
+  MOUNT_DIR="$(printf '%s\n' "$ATTACH_PLIST" | plutil -convert json -o - - | ruby -rjson -e '
+    data = JSON.parse(STDIN.read)
+    entities = data["system-entities"]
+    abort("missing system-entities") unless entities.is_a?(Array)
+    mp = entities.map { |e| e.is_a?(Hash) ? e["mount-point"] : nil }.compact.first
+    abort("missing mount-point") if mp.nil? || mp.empty?
+    puts mp
+  ')" || die "failed to resolve mounted volume path for ${ARTIFACT}"
+  [ -d "$MOUNT_DIR" ] || die "mounted volume directory not found: ${MOUNT_DIR}"
+
+  APP_BUNDLE=""
+  APP_COUNT=0
+  while IFS= read -r app_candidate; do
+    [ -z "$app_candidate" ] && continue
+    if [ -L "$app_candidate" ] || [ ! -d "$app_candidate" ]; then
+      die "mounted .app candidate is not a regular directory: ${app_candidate}"
+    fi
+    APP_BUNDLE="$app_candidate"
+    APP_COUNT=$((APP_COUNT + 1))
+  done < <(find "$MOUNT_DIR" -maxdepth 1 -mindepth 1 -name '*.app' | LC_ALL=C sort)
+
+  if [ "$APP_COUNT" -ne 1 ]; then
+    die "expected exactly 1 top-level .app bundle in ${ARTIFACT}, found ${APP_COUNT}"
+  fi
+
+  MANIFEST_PATH="${APP_BUNDLE}/Contents/Resources/owo-component.json"
+  if [ -L "$MANIFEST_PATH" ] || [ ! -f "$MANIFEST_PATH" ] || [ ! -s "$MANIFEST_PATH" ]; then
+    die "missing, symlinked, or empty Contents/Resources/owo-component.json in $(basename -- "$APP_BUNDLE")"
+  fi
+
+  ruby -rjson -e '
+    path = ARGV[0]
+    reserved_ids = %w[
+      owo mcp-policy mcp_policy active_profile resolved_mcp_profile
+      theme hotkeys agents security updates profiles helper_hotkeys
+      helper_actions mcp_policy_valid loaded_files components
+    ]
+    valid_tiers = %w[off read-only prompt-user allow]
+    allowed_keys = %w[
+      schema_version service_id display_name binary_path direct_socket
+      config_file config_schema_path ui_surface default_policy_tier
+      purge_metadata cold_start
+    ]
+    begin
+      data = JSON.parse(File.read(path))
+    rescue JSON::ParserError => e
+      abort("invalid owo-component.json: #{e.message}")
+    end
+    abort("owo-component.json must be a JSON object") unless data.is_a?(Hash)
+    unknown = data.keys - allowed_keys
+    abort("unknown owo-component.json key(s): #{unknown.join(", ")}") unless unknown.empty?
+    abort("schema_version must be 1") unless data["schema_version"] == 1
+    sid = data["service_id"]
+    unless sid.is_a?(String) && sid =~ /\A[a-z0-9][a-z0-9_-]{0,31}\z/ && !reserved_ids.include?(sid)
+      abort("invalid or reserved service_id #{sid.inspect}")
+    end
+    dname = data["display_name"]
+    unless dname.is_a?(String) && !dname.empty? && dname.length <= 64
+      abort("invalid display_name #{dname.inspect}")
+    end
+    bpath = data["binary_path"]
+    unless bpath.is_a?(String) && !bpath.empty? && bpath.length <= 512 && bpath !~ %r{(^|/)\.\.(/|$)}
+      abort("invalid binary_path #{bpath.inspect}")
+    end
+    unless valid_tiers.include?(data["default_policy_tier"])
+      abort("invalid default_policy_tier #{data["default_policy_tier"].inspect}")
+    end
+    pm = data["purge_metadata"]
+    unless pm.is_a?(Hash) && pm["runtime_dir"].is_a?(String) && pm["runtime_dir"] =~ /\A[a-z0-9][a-z0-9_-]{0,31}\z/
+      abort("invalid purge_metadata.runtime_dir #{pm.inspect}")
+    end
+    if data.key?("config_file") && data["config_file"] != "#{sid}.toml"
+      abort("config_file #{data["config_file"].inspect} must match #{sid}.toml")
+    end
+    { "direct_socket" => 103, "config_schema_path" => 512 }.each do |k, max_len|
+      next unless data.key?(k)
+      v = data[k]
+      unless v.is_a?(String) && !v.empty? && v.length <= max_len && v !~ %r{(^|/)\.\.(/|$)}
+        abort("invalid #{k} #{v.inspect}")
+      end
+    end
+  ' "$MANIFEST_PATH" || die "owo-component.json schema validation failed in $(basename -- "$APP_BUNDLE")"
+
+  codesign --verify --deep --strict "$APP_BUNDLE" >/dev/null 2>&1 \
+    || die "codesign --verify --deep --strict failed for $(basename -- "$APP_BUNDLE")"
+fi
 
 printf 'OK: verified %s (%s) from OwO-Workshop/%s\n' "$ARTIFACT" "$SHA256" "$REPO"

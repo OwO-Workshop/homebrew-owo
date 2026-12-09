@@ -137,14 +137,19 @@ jobs:
             --pattern="${INPUT_ARTIFACT}.sigstore.json" \
             --pattern="SHA256SUMS.txt.sigstore.json"
 
-      - name: Verify SHA-256 and SLSA build provenance (fail-closed)
+      - name: Verify SHA-256, SLSA build provenance, and Cask bundle signature (fail-closed)
         run: |
           set -euo pipefail
+          EXTRA_ARGS=()
+          if [ "$INPUT_KIND" = "cask" ]; then
+            EXTRA_ARGS+=(--verify-cask-bundle)
+          fi
           /bin/bash scripts/verify-release-artifact.sh \
             --repo "$INPUT_REPO" \
             --artifact "$INPUT_ARTIFACT" \
             --sha256 "$INPUT_SHA256" \
-            --dir "${RUNNER_TEMP}/verified-release"
+            --dir "${RUNNER_TEMP}/verified-release" \
+            ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"}
 
       - name: Bump Formula or Cask
         env:

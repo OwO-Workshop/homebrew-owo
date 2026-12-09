@@ -1150,6 +1150,121 @@ git -C "$TAP_FTMPL_ALLOW" add .
 assert_passes "preserves formula token basename for allowlisted Formula/templates/owo-monitor.rb.tmpl" \
   env OWO_TAP_AUDIT_TMPDIR="$TEST_WORK" /bin/bash "$AUDIT_SCRIPT" --tap-dir "$TAP_FTMPL_ALLOW"
 
+# Test 32: Rejects Cask referencing or mutating .app/Contents/Resources/
+TAP_CASK_RES="${TEST_WORK}/tap-cask-resources"
+setup_fixture_tap "$TAP_CASK_RES"
+cat > "${TAP_CASK_RES}/Casks/owo-mux.rb" <<'EOF'
+cask "owo-mux" do
+  version "0.1.0"
+  sha256 "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  url "https://github.com/OwO-Workshop/owo-mux/releases/download/v0.1.0/OwO-Mux-0.1.0-arm64.dmg"
+  name "OwO Mux"
+  desc "Test cask mutating bundle resources"
+  homepage "https://github.com/OwO-Workshop/owo-mux"
+  depends_on arch: :arm64
+  depends_on formula: "owo-workshop/owo/owo"
+  app "OwO Mux.app"
+  artifact "#{appdir}/OwO Mux.app/Contents/Resources/owo-component.json", target: "#{HOMEBREW_PREFIX}/share/owo/components/mux.json"
+  uninstall quit: "dev.constdecimalserrno.owo-mux"
+  zap trash: ["~/.config/owo/mux.toml"]
+end
+EOF
+git -C "$TAP_CASK_RES" add .
+assert_fails "rejects live Cask copying/mutating .app/Contents/Resources/" \
+  env OWO_TAP_AUDIT_TMPDIR="$TEST_WORK" /bin/bash "$AUDIT_SCRIPT" --tap-dir "$TAP_CASK_RES"
+
+# Test 33: Rejects Cask template referencing .app/Contents/Resources/
+TAP_TMPL_RES="${TEST_WORK}/tap-cask-tmpl-resources"
+setup_fixture_tap "$TAP_TMPL_RES"
+cat > "${TAP_TMPL_RES}/Casks/templates/owo-mux.rb.tmpl" <<'EOF'
+cask "owo-mux" do
+  version "__VERSION__"
+  sha256 "__SHA256__"
+  url "https://github.com/OwO-Workshop/owo-mux/releases/download/v#{version}/OwO-Mux-#{version}-arm64.dmg"
+  name "OwO Mux"
+  desc "Test cask template mutating bundle resources"
+  homepage "https://github.com/OwO-Workshop/owo-mux"
+  depends_on arch: :arm64
+  depends_on formula: "owo-workshop/owo/owo"
+  app "OwO Mux.app"
+  artifact "#{staged_path}/OwO Mux.app/Contents/Resources/owo-component.json", target: "#{HOMEBREW_PREFIX}/share/owo/components/mux.json"
+  uninstall quit: "dev.constdecimalserrno.owo-mux"
+  zap trash: ["~/.config/owo/mux.toml"]
+end
+EOF
+git -C "$TAP_TMPL_RES" add .
+assert_fails "rejects Cask template referencing .app/Contents/Resources/" \
+  env OWO_TAP_AUDIT_TMPDIR="$TEST_WORK" /bin/bash "$AUDIT_SCRIPT" --tap-dir "$TAP_TMPL_RES"
+
+# Test 34: Rejects Cask declaring uninstall_preflight / uninstall_postflight or single-line postflight
+TAP_CASK_UHOOK="${TEST_WORK}/tap-cask-uninstall-hook"
+setup_fixture_tap "$TAP_CASK_UHOOK"
+cat > "${TAP_CASK_UHOOK}/Casks/owo-speak.rb" <<'EOF'
+cask "owo-speak" do
+  version "0.1.0"
+  sha256 "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  url "https://github.com/OwO-Workshop/owo-speak/releases/download/v0.1.0/OwO-Speak-0.1.0-arm64.dmg"
+  name "OwO Speak"
+  desc "Test cask with uninstall_preflight hook"
+  homepage "https://github.com/OwO-Workshop/owo-speak"
+  depends_on arch: :arm64
+  depends_on formula: "owo-workshop/owo/owo"
+  app "OwO Speak.app"
+  uninstall_preflight do
+    system_command "/usr/bin/security", args: ["delete-generic-password", "-s", "dev.constdecimalserrno.owo-speak"]
+  end
+  uninstall quit: "dev.constdecimalserrno.owo-speak"
+  zap trash: ["~/.config/owo/speak.toml"]
+end
+EOF
+git -C "$TAP_CASK_UHOOK" add .
+assert_fails "rejects Cask with uninstall_preflight hook" \
+  env OWO_TAP_AUDIT_TMPDIR="$TEST_WORK" /bin/bash "$AUDIT_SCRIPT" --tap-dir "$TAP_CASK_UHOOK"
+
+TAP_CASK_INLINE_PF="${TEST_WORK}/tap-cask-inline-postflight"
+setup_fixture_tap "$TAP_CASK_INLINE_PF"
+cat > "${TAP_CASK_INLINE_PF}/Casks/owo-speak.rb" <<'EOF'
+cask "owo-speak" do
+  version "0.1.0"
+  sha256 "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  url "https://github.com/OwO-Workshop/owo-speak/releases/download/v0.1.0/OwO-Speak-0.1.0-arm64.dmg"
+  name "OwO Speak"
+  desc "Test cask with inline postflight brace block"
+  homepage "https://github.com/OwO-Workshop/owo-speak"
+  depends_on arch: :arm64
+  depends_on formula: "owo-workshop/owo/owo"
+  app "OwO Speak.app"
+  postflight { system_command "/usr/bin/true" }
+  uninstall quit: "dev.constdecimalserrno.owo-speak"
+  zap trash: ["~/.config/owo/speak.toml"]
+end
+EOF
+git -C "$TAP_CASK_INLINE_PF" add .
+assert_fails "rejects Cask with single-line brace postflight block" \
+  env OWO_TAP_AUDIT_TMPDIR="$TEST_WORK" /bin/bash "$AUDIT_SCRIPT" --tap-dir "$TAP_CASK_INLINE_PF"
+
+# Test 35: Rejects live Cask with sha256 :no_check
+TAP_CASK_NOCHECK="${TEST_WORK}/tap-cask-no-check"
+setup_fixture_tap "$TAP_CASK_NOCHECK"
+cat > "${TAP_CASK_NOCHECK}/Casks/owo-macros.rb" <<'EOF'
+cask "owo-macros" do
+  version "0.1.0"
+  sha256 :no_check
+  url "https://github.com/OwO-Workshop/owo-macros/releases/download/v0.1.0/OwO-Macros-0.1.0-arm64.dmg"
+  name "OwO Macros"
+  desc "Test cask with sha256 :no_check"
+  homepage "https://github.com/OwO-Workshop/owo-macros"
+  depends_on arch: :arm64
+  depends_on formula: "owo-workshop/owo/owo"
+  app "OwO Macros.app"
+  uninstall quit: "dev.constdecimalserrno.owo-macros"
+  zap trash: ["~/.config/owo/macros.toml"]
+end
+EOF
+git -C "$TAP_CASK_NOCHECK" add .
+assert_fails "rejects live Cask with sha256 :no_check" \
+  env OWO_TAP_AUDIT_TMPDIR="$TEST_WORK" /bin/bash "$AUDIT_SCRIPT" --tap-dir "$TAP_CASK_NOCHECK"
+
 printf 'Summary: %d passed, %d failed\n' "$PASS_COUNT" "$FAIL_COUNT"
 if [ "$FAIL_COUNT" -ne 0 ]; then
   exit 1
