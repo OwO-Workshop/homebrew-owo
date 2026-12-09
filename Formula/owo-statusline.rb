@@ -12,15 +12,25 @@ class OwoStatusline < Formula
   def install
     libexec.install "statusline.py"
     chmod 0755, libexec/"statusline.py"
-    bin.install_symlink libexec/"statusline.py" => "owo-statusline"
+    libexec.install_symlink libexec/"statusline.py" => "owo-statusline"
     doc.install "README.md"
+  end
+
+  def caveats
+    <<~EOS
+      `owo-statusline` is installed off PATH at:
+        #{opt_libexec}/owo-statusline
+
+      Wire your coding agent status line hook directly to that path
+      (or invoke via `owo harness`).
+    EOS
   end
 
   test do
     payload = '{"model":{"display_name":"TestModel"},"context_window":{"used_percentage":42}}'
     ENV["NO_COLOR"] = "1"
     ENV["OWO_HOME"] = (testpath/"owo").to_s
-    output = pipe_output("#{bin}/owo-statusline", payload)
+    output = pipe_output("#{libexec}/owo-statusline", payload)
     assert_match "TestModel", output
     assert_match "ctx 42%", output
   end

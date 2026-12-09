@@ -65,11 +65,11 @@ check_ruby_policy() {
     fail "${file}: missing required 'depends_on arch: :arm64'"
   fi
 
-  # 2a. Mandatory Shared Runtime Core Rule: product formulae (other than owo / owo-mcp)
+  # 2a. Mandatory Shared Runtime Core Rule: product formulae (other than owo)
   #     and casks must declare the lightweight owo runtime core dependency.
   if [ "$kind" = "formula" ]; then
     case "$token" in
-      owo|owo-mcp)
+      owo)
         ;;
       *)
         if ! grep -qE '^[[:space:]]*depends_on[[:space:]]+"(owo-workshop/owo/)?owo"[[:space:]]*$' "$file"; then
@@ -177,65 +177,58 @@ check_ruby_policy() {
   #    all other product daemons/helpers live in libexec/, and Casks must not
   #    declare top-level binary stanzas.
   if [ "$kind" = "formula" ]; then
-    case "$token" in
-      # Temporary legacy allowlist tracked for retirement/audit in #32
-      control-panel|owo-harness|owo-macros|owo-statusline)
-        ;;
-      *)
-        if ruby -e '
-          path, token = ARGV[0], ARGV[1]
-          in_heredoc = nil
+    if ruby -e '
+      path, token = ARGV[0], ARGV[1]
+      in_heredoc = nil
+      in_caveats = false
+      in_test = false
+      File.readlines(path).each_with_index do |line, idx|
+        if in_heredoc
+          in_heredoc = nil if line.strip == in_heredoc
+          next
+        end
+        if line =~ /^\s*def caveats\b/
+          in_caveats = true
+        elsif line =~ /^\s*test do\b/
+          in_test = true
+        end
+        if (m = line.match(/<<[-~]?[\x27"]?([A-Z_]+)[\x27"]?/))
+          in_heredoc = m[1]
+          next
+        end
+        if (in_caveats || in_test) && line =~ /^  end\s*$/
           in_caveats = false
           in_test = false
-          File.readlines(path).each_with_index do |line, idx|
-            if in_heredoc
-              in_heredoc = nil if line.strip == in_heredoc
-              next
-            end
-            if line =~ /^\s*def caveats\b/
-              in_caveats = true
-            elsif line =~ /^\s*test do\b/
-              in_test = true
-            end
-            if (m = line.match(/<<[-~]?[\x27"]?([A-Z_]+)[\x27"]?/))
-              in_heredoc = m[1]
-              next
-            end
-            if (in_caveats || in_test) && line =~ /^  end\s*$/
-              in_caveats = false
-              in_test = false
-              next
-            end
-            next if in_caveats || in_test || line.lstrip.start_with?("#")
-            code = line.sub(/\s+#.*$/, "")
-            code_no_strings = code.gsub(/"(?:\\.|[^"\\])*"|\x27(?:\\.|[^\x27\\])*\x27/, "\"\"")
+          next
+        end
+        next if in_caveats || in_test || line.lstrip.start_with?("#")
+        code = line.sub(/\s+#.*$/, "")
+        code_no_strings = code.gsub(/"(?:\\.|[^"\\])*"|\x27(?:\\.|[^\x27\\])*\x27/, "\"\"")
 
-            if code_no_strings =~ /\bstd_cargo_args\b/ && code_no_strings !~ /\broot:\s*libexec\b/
-              warn "#{path}:#{idx + 1}: std_cargo_args without root: libexec installs into bin/ (One-CLI PATH policy)"
+        if code_no_strings =~ /\bstd_cargo_args\b/ && code_no_strings !~ /\broot:\s*libexec\b/
+          warn "#{path}:#{idx + 1}: std_cargo_args without root: libexec installs into bin/ (One-CLI PATH policy)"
+          exit 1
+        end
+
+        if token == "owo"
+          if code_no_strings =~ /\bbin\s*(?:\.|\/)/
+            unless code =~ /^\s*bin\.install\s+"owo"\s*$/
+              warn "#{path}:#{idx + 1}: Formula/owo.rb may only install \"owo\" into bin/ (found: #{code.strip})"
               exit 1
             end
-
-            if token == "owo"
-              if code_no_strings =~ /\bbin\s*(?:\.|\/)/
-                unless code =~ /^\s*bin\.install\s+"owo"\s*$/
-                  warn "#{path}:#{idx + 1}: Formula/owo.rb may only install \"owo\" into bin/ (found: #{code.strip})"
-                  exit 1
-                end
-              end
-            else
-              if code_no_strings =~ /\bbin\s*(?:\.|\/)/
-                warn "#{path}:#{idx + 1}: non-owo formula must not install into bin/ (use libexec/ per One-CLI PATH policy)"
-                exit 1
-              end
-            end
           end
-        ' "$file" "$token"; then
-          :
         else
-          fail "${file}: violates One-CLI PATH policy (only Formula/owo.rb may link bin/owo)"
-        fi
-        ;;
-    esac
+          if code_no_strings =~ /\bbin\s*(?:\.|\/)/
+            warn "#{path}:#{idx + 1}: non-owo formula must not install into bin/ (use libexec/ per One-CLI PATH policy)"
+            exit 1
+          end
+        end
+      end
+    ' "$file" "$token"; then
+      :
+    else
+      fail "${file}: violates One-CLI PATH policy (only Formula/owo.rb may link bin/owo)"
+    fi
   elif [ "$kind" = "cask" ] || [ "$kind" = "cask-template" ]; then
     if ruby -e '
       path = ARGV[0]
@@ -532,7 +525,14 @@ if [ -d "${TAP_DIR}/scripts" ]; then
 fi
 ok "bash -n checked ${SCRIPT_COUNT} script(s)"
 
-# 2. Check live Formula/*.rb
+# 2. Check live Formula/*.rb (and reject retired standalone MCP formulas/templates)
+if [ -e "${TAP_DIR}/Formula/templates/owo-mcp.rb.tmpl" ] || [ -e "${TAP_DIR}/Formula/owo-mcp.rb" ]; then
+  fail "retired owo-mcp Formula must not exist (now bundled as 'owo mcp' in Formula/owo.rb)"
+fi
+if [ -e "${TAP_DIR}/Formula/templates/owo-cad-mcp.rb.tmpl" ] || [ -e "${TAP_DIR}/Formula/owo-cad-mcp.rb" ]; then
+  fail "retired owo-cad-mcp Formula must not exist (now routed via 'owo mcp --service maker')"
+fi
+
 FORMULA_COUNT=0
 while IFS= read -r f_file; do
   [ -z "$f_file" ] && continue

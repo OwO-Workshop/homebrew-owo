@@ -23,7 +23,7 @@ class OwoHarness < Formula
                      "templates",
                      "tools"
 
-    (bin/"owo-harness-init").write <<~EOS
+    (libexec/"owo-harness-init").write <<~EOS
       #!/usr/bin/env bash
       # Opt-in initializer for $OWO_HOME (mode 0700). Never mutates agent homes or shell rc files.
       set -euo pipefail
@@ -122,7 +122,7 @@ class OwoHarness < Formula
       printf 'Initialized OwO Harness workspace at %s (mode 0700)\\n' "$TARGET_HOME"
       printf 'Read %s/INSTALL.md to wire optional agent adapters explicitly.\\n' "$HARNESS_DEST"
     EOS
-    chmod 0755, bin/"owo-harness-init"
+    chmod 0755, libexec/"owo-harness-init"
   end
 
   def caveats
@@ -130,12 +130,15 @@ class OwoHarness < Formula
       OwO Harness has been staged read-only at:
         #{opt_pkgshare}
 
+      `owo-harness-init` is installed off PATH at:
+        #{opt_libexec}/owo-harness-init
+
       Install does NOT modify $OWO_HOME, ~/.claude, ~/.codex, ~/.gemini, or your
       shell profile automatically.
 
       To initialize a local workspace explicitly (preview first with --dry-run):
-        owo-harness-init --dry-run
-        owo-harness-init
+        #{opt_libexec}/owo-harness-init --dry-run
+        #{opt_libexec}/owo-harness-init
 
       Or use the pull-only git clone workflow (RULE-002):
         git clone https://github.com/OwO-Workshop/owo-harness.git "${OWO_HOME:-$HOME/.owo}/harness"
@@ -145,13 +148,13 @@ class OwoHarness < Formula
   test do
     assert_path_exists pkgshare/"rules/AGENTS.md"
     assert_path_exists pkgshare/"INSTALL.md"
-    assert_equal opt_pkgshare.to_s, shell_output("#{bin}/owo-harness-init --print-path").strip
+    assert_equal opt_pkgshare.to_s, shell_output("#{libexec}/owo-harness-init --print-path").strip
 
-    system bin/"owo-harness-init", "--dry-run", "--target", testpath/"dry-run-home"
+    system libexec/"owo-harness-init", "--dry-run", "--target", testpath/"dry-run-home"
     refute_path_exists testpath/"dry-run-home"
 
     target = testpath/"owo-home"
-    system bin/"owo-harness-init", "--target", target
+    system libexec/"owo-harness-init", "--target", target
     assert_path_exists target/"harness/rules/AGENTS.md"
     assert_equal 0700, target.stat.mode & 0777
     refute_path_exists testpath/".claude"

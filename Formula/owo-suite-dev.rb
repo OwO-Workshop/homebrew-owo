@@ -29,7 +29,7 @@ class OwoSuiteDev < Formula
 
       Run the Dev MCP profile or initialize your local harness explicitly:
         owo mcp --profile dev
-        owo-harness-init --dry-run
+        $(brew --prefix owo-harness)/libexec/owo-harness-init --dry-run
 
       Homebrew formulae cannot depend on Casks. Install companion OwO Dev Casks
       explicitly once signed arm64 .dmg releases are live:
@@ -43,7 +43,7 @@ class OwoSuiteDev < Formula
     assert_path_exists pkgshare/"suite.txt"
     assert_match "profile=dev", (pkgshare/"suite.txt").read
     assert_path_exists formula_opt_bin("owo-workshop/owo/owo")/"owo"
-    assert_path_exists formula_opt_bin("owo-workshop/owo/owo-harness")/"owo-harness-init"
+    assert_path_exists formula_opt_libexec("owo-workshop/owo/owo-harness")/"owo-harness-init"
     assert_path_exists formula_opt_libexec("owo-workshop/owo/owo-monitor")/"owo-monitor"
   end
 end
