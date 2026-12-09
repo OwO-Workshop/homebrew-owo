@@ -213,6 +213,81 @@ EOF
 assert_fails "rejects owo-mcp missing depends_on owo (no longer exempted)" \
   "$BUMP_SCRIPT" --tap-dir "$TAP3" --formula owo-mcp --url "https://github.com/OwO-Workshop/owo-control/releases/download/v0.2.0/owo-mcp-0.2.0-aarch64-apple-darwin.tar.gz" --sha256 "$VALID_SHA2"
 
+# Test 8: Persona Suite allowlist (owo-suite-dev, owo-suite-maker, owo-suite-hardware)
+TAP4="${TEST_WORK}/tap4"
+mkdir -p -- "${TAP4}/Formula"
+SUITE_URL="https://github.com/OwO-Workshop/homebrew-owo/releases/download/v0.2.0/homebrew-owo-0.2.0.tar.gz"
+
+cat > "${TAP4}/Formula/owo-suite-dev.rb" <<'EOF'
+class OwoSuiteDev < Formula
+  url "https://github.com/OwO-Workshop/homebrew-owo/releases/download/v0.1.0/homebrew-owo-0.1.0.tar.gz"
+  sha256 "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  depends_on arch: :arm64
+  depends_on "owo-workshop/owo/owo"
+  depends_on "owo-workshop/owo/owo-harness"
+  depends_on "owo-workshop/owo/owo-monitor"
+end
+EOF
+if "$BUMP_SCRIPT" --tap-dir "$TAP4" --formula owo-suite-dev --url "$SUITE_URL" --sha256 "$VALID_SHA2" --dry-run >/dev/null 2>&1; then
+  pass "allows Persona Suite owo-suite-dev allowlisted dependencies"
+else
+  fail "rejected valid Persona Suite owo-suite-dev dependencies"
+fi
+
+cat > "${TAP4}/Formula/owo-suite-maker.rb" <<'EOF'
+class OwoSuiteMaker < Formula
+  url "https://github.com/OwO-Workshop/homebrew-owo/releases/download/v0.1.0/homebrew-owo-0.1.0.tar.gz"
+  sha256 "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  depends_on arch: :arm64
+  depends_on "owo-workshop/owo/owo"
+  depends_on "owo-workshop/owo/owo-print"
+  depends_on "owo-workshop/owo/owo-maker"
+end
+EOF
+if "$BUMP_SCRIPT" --tap-dir "$TAP4" --formula owo-suite-maker --url "$SUITE_URL" --sha256 "$VALID_SHA2" --dry-run >/dev/null 2>&1; then
+  pass "allows Persona Suite owo-suite-maker allowlisted dependencies"
+else
+  fail "rejected valid Persona Suite owo-suite-maker dependencies"
+fi
+
+cat > "${TAP4}/Formula/owo-suite-hardware.rb" <<'EOF'
+class OwoSuiteHardware < Formula
+  url "https://github.com/OwO-Workshop/homebrew-owo/releases/download/v0.1.0/homebrew-owo-0.1.0.tar.gz"
+  sha256 "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  depends_on arch: :arm64
+  depends_on "owo-workshop/owo/owo"
+end
+EOF
+if "$BUMP_SCRIPT" --tap-dir "$TAP4" --formula owo-suite-hardware --url "$SUITE_URL" --sha256 "$VALID_SHA2" --dry-run >/dev/null 2>&1; then
+  pass "allows Persona Suite owo-suite-hardware allowlisted dependencies"
+else
+  fail "rejected valid Persona Suite owo-suite-hardware dependencies"
+fi
+
+cat > "${TAP4}/Formula/owo-suite-dev.rb" <<'EOF'
+class OwoSuiteDev < Formula
+  url "https://github.com/OwO-Workshop/homebrew-owo/releases/download/v0.1.0/homebrew-owo-0.1.0.tar.gz"
+  sha256 "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  depends_on arch: :arm64
+  depends_on "owo-workshop/owo/owo"
+  depends_on "owo-workshop/owo/owo-print"
+end
+EOF
+assert_fails "rejects non-allowlisted dependency (owo-print) in owo-suite-dev" \
+  "$BUMP_SCRIPT" --tap-dir "$TAP4" --formula owo-suite-dev --url "$SUITE_URL" --sha256 "$VALID_SHA2" --dry-run
+
+cat > "${TAP4}/Formula/owo-suite-hardware.rb" <<'EOF'
+class OwoSuiteHardware < Formula
+  url "https://github.com/OwO-Workshop/homebrew-owo/releases/download/v0.1.0/homebrew-owo-0.1.0.tar.gz"
+  sha256 "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  depends_on arch: :arm64
+  depends_on "owo-workshop/owo/owo"
+  depends_on "owo-workshop/owo/owo-maker"
+end
+EOF
+assert_fails "rejects non-allowlisted dependency (owo-maker) in owo-suite-hardware" \
+  "$BUMP_SCRIPT" --tap-dir "$TAP4" --formula owo-suite-hardware --url "$SUITE_URL" --sha256 "$VALID_SHA2" --dry-run
+
 printf 'Summary: %d passed, %d failed\n' "$PASS_COUNT" "$FAIL_COUNT"
 if [ "$FAIL_COUNT" -ne 0 ]; then
   exit 1

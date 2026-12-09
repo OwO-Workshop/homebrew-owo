@@ -122,6 +122,25 @@ check_ruby_policy() {
     fail "${file}: forbidden preflight/postflight block"
   fi
 
+  # 3b. Must NOT reference retired identifiers (control-panel, owo-studio, code-buddy)
+  if grep -qE '(^|[^A-Za-z0-9_-])(control-panel|owo-studio|code-buddy)([^A-Za-z0-9_-]|$)' < <(grep -vE '^[[:space:]]*#' "$file" || true); then
+    fail "${file}: forbidden reference to retired identifier (control-panel, owo-studio, or code-buddy)"
+  fi
+
+  # 3c. Fail closed on raw commit-SHA archive URLs in product formulae
+  #     (Persona Suite meta-formulae retain the documented pre-v0.1.0 exception)
+  if [ "$kind" = "formula" ]; then
+    case "$token" in
+      owo-suite-dev|owo-suite-maker|owo-suite-hardware)
+        ;;
+      *)
+        if grep -qE '/archive/[0-9a-f]{7,40}\.tar\.gz' < <(grep -vE '^[[:space:]]*#' "$file" || true); then
+          fail "${file}: forbidden raw commit-SHA archive URL in product formula"
+        fi
+        ;;
+    esac
+  fi
+
   # 4. Must NOT mutate ~/.claude, ~/.codex, ~/.gemini, or shell rc files
   #    (inspect executable Ruby outside caveats/test/comments)
   if ruby -e '
@@ -491,9 +510,95 @@ check_ruby_policy() {
                 exit 1
               end
               pm = data["purge_metadata"]
-              unless pm.is_a?(Hash) && pm["runtime_dir"].is_a?(String) && pm["runtime_dir"] =~ /\A[a-z0-9][a-z0-9_-]{0,31}\z/
+              unless pm.is_a?(Hash)
+                warn "#{path}:#{start_line}: purge_metadata must be an object"
+                exit 1
+              end
+              pm_unknown = pm.keys - %w[runtime_dir bundle_id keychain_service tcc_reset]
+              unless pm_unknown.empty?
+                warn "#{path}:#{start_line}: unknown purge_metadata key(s): #{pm_unknown.join(", ")}"
+                exit 1
+              end
+              unless pm["runtime_dir"].is_a?(String) && pm["runtime_dir"] =~ /\A[a-z0-9][a-z0-9_-]{0,31}\z/
                 warn "#{path}:#{start_line}: invalid purge_metadata.runtime_dir #{pm.inspect}"
                 exit 1
+              end
+              if pm.key?("bundle_id")
+                bid = pm["bundle_id"]
+                unless bid.is_a?(String) && !bid.empty? && bid.length <= 128 && bid =~ /\A[A-Za-z0-9][A-Za-z0-9._-]{0,127}\z/
+                  warn "#{path}:#{start_line}: invalid purge_metadata.bundle_id #{bid.inspect}"
+                  exit 1
+                end
+              end
+              if pm.key?("keychain_service")
+                ks = pm["keychain_service"]
+                unless ks.is_a?(String) && !ks.empty? && ks.length <= 128
+                  warn "#{path}:#{start_line}: invalid purge_metadata.keychain_service #{ks.inspect}"
+                  exit 1
+                end
+              end
+              if pm.key?("tcc_reset") && !(pm["tcc_reset"] == true || pm["tcc_reset"] == false)
+                warn "#{path}:#{start_line}: invalid purge_metadata.tcc_reset #{pm["tcc_reset"].inspect}"
+                exit 1
+              end
+              if data.key?("ui_surface")
+                ui = data["ui_surface"]
+                unless ui.is_a?(Hash)
+                  warn "#{path}:#{start_line}: ui_surface must be an object"
+                  exit 1
+                end
+                ui_unknown = ui.keys - %w[surface title description bundle_dir icon]
+                unless ui_unknown.empty?
+                  warn "#{path}:#{start_line}: unknown ui_surface key(s): #{ui_unknown.join(", ")}"
+                  exit 1
+                end
+                unless ui["surface"].is_a?(String) && ui["surface"] =~ /\A[a-z0-9][a-z0-9_-]{0,31}\z/
+                  warn "#{path}:#{start_line}: invalid ui_surface.surface #{ui["surface"].inspect}"
+                  exit 1
+                end
+                unless ui["title"].is_a?(String) && !ui["title"].empty? && ui["title"].length <= 64
+                  warn "#{path}:#{start_line}: invalid ui_surface.title #{ui["title"].inspect}"
+                  exit 1
+                end
+                unless ui["description"].is_a?(String) && !ui["description"].empty? && ui["description"].length <= 256
+                  warn "#{path}:#{start_line}: invalid ui_surface.description #{ui["description"].inspect}"
+                  exit 1
+                end
+                bdir = ui["bundle_dir"]
+                unless bdir.is_a?(String) && !bdir.empty? && bdir.length <= 512 && bdir !~ %r{(^|/)\.\.(/|$)}
+                  warn "#{path}:#{start_line}: invalid ui_surface.bundle_dir #{bdir.inspect}"
+                  exit 1
+                end
+                if ui.key?("icon")
+                  icon = ui["icon"]
+                  unless icon.is_a?(String) && !icon.empty? && icon.length <= 256 && icon !~ %r{(^|/)\.\.(/|$)}
+                    warn "#{path}:#{start_line}: invalid ui_surface.icon #{icon.inspect}"
+                    exit 1
+                  end
+                end
+              end
+              if data.key?("cold_start")
+                cs = data["cold_start"]
+                unless cs.is_a?(Hash)
+                  warn "#{path}:#{start_line}: cold_start must be an object"
+                  exit 1
+                end
+                cs_unknown = cs.keys - %w[kind label]
+                unless cs_unknown.empty?
+                  warn "#{path}:#{start_line}: unknown cold_start key(s): #{cs_unknown.join(", ")}"
+                  exit 1
+                end
+                unless %w[launchd app_bundle libexec].include?(cs["kind"])
+                  warn "#{path}:#{start_line}: invalid cold_start.kind #{cs["kind"].inspect}"
+                  exit 1
+                end
+                if cs.key?("label")
+                  lbl = cs["label"]
+                  unless lbl.is_a?(String) && !lbl.empty? && lbl.length <= 128
+                    warn "#{path}:#{start_line}: invalid cold_start.label #{lbl.inspect}"
+                    exit 1
+                  end
+                end
               end
               if data.key?("config_file") && data["config_file"] != "#{sid}.toml"
                 warn "#{path}:#{start_line}: config_file #{data["config_file"].inspect} must match #{sid}.toml"
@@ -719,13 +824,24 @@ if [ -d "${TAP_DIR}/scripts" ]; then
 fi
 ok "bash -n checked ${SCRIPT_COUNT} script(s)"
 
-# 2. Check live Formula/*.rb (and reject retired standalone MCP formulas/templates)
+# 2. Check live Formula/*.rb (and reject retired formulas/templates/identifiers)
 if [ -e "${TAP_DIR}/Formula/templates/owo-mcp.rb.tmpl" ] || [ -e "${TAP_DIR}/Formula/owo-mcp.rb" ]; then
   fail "retired owo-mcp Formula must not exist (now bundled as 'owo mcp' in Formula/owo.rb)"
 fi
 if [ -e "${TAP_DIR}/Formula/templates/owo-cad-mcp.rb.tmpl" ] || [ -e "${TAP_DIR}/Formula/owo-cad-mcp.rb" ]; then
   fail "retired owo-cad-mcp Formula must not exist (now routed via 'owo mcp --service maker')"
 fi
+if [ -e "${TAP_DIR}/Formula/owo-macros.rb" ] || [ -e "${TAP_DIR}/Formula/templates/owo-macros.rb.tmpl" ]; then
+  fail "retired Formula/owo-macros.rb must not exist (superseded by owo-macros Cask)"
+fi
+for retired_tok in control-panel owo-studio code-buddy; do
+  if [ -e "${TAP_DIR}/Formula/${retired_tok}.rb" ] \
+    || [ -e "${TAP_DIR}/Formula/templates/${retired_tok}.rb.tmpl" ] \
+    || [ -e "${TAP_DIR}/Casks/${retired_tok}.rb" ] \
+    || [ -e "${TAP_DIR}/Casks/templates/${retired_tok}.rb.tmpl" ]; then
+    fail "retired ${retired_tok} Formula/Cask must not exist"
+  fi
+done
 
 FORMULA_COUNT=0
 while IFS= read -r f_file; do
@@ -745,41 +861,6 @@ fi
 
 # 2b. Check launchd plist templates (inline in Formula/*.rb and standalone *.plist / *.plist.tmpl)
 check_launchd_plists
-
-# 2c. Validate any staged Formula/templates/*.rb.tmpl via bump-formula.sh --dry-run
-FORMULA_TMPL_COUNT=0
-FORMULA_TMPL_TOKENS=""
-DUMMY_SHA="0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-while IFS= read -r ft_file; do
-  [ -z "$ft_file" ] && continue
-  FORMULA_TMPL_COUNT=$((FORMULA_TMPL_COUNT + 1))
-  f_base="$(basename -- "$ft_file" .rb.tmpl)"
-  if [ -z "$FORMULA_TMPL_TOKENS" ]; then
-    FORMULA_TMPL_TOKENS="$f_base"
-  else
-    FORMULA_TMPL_TOKENS="${FORMULA_TMPL_TOKENS} ${f_base}"
-  fi
-  ft_stage_tap="${AUDIT_WORK}/formula-tmpl-${f_base}"
-  mkdir -p -- "${ft_stage_tap}/Formula" "${AUDIT_WORK}/formula-templates"
-  cp -- "$ft_file" "${ft_stage_tap}/Formula/${f_base}.rb"
-  ft_rendered="${AUDIT_WORK}/formula-templates/${f_base}.rb"
-  if ! "${SCRIPT_DIR}/bump-formula.sh" \
-    --tap-dir "$ft_stage_tap" \
-    --formula "$f_base" \
-    --url "https://github.com/OwO-Workshop/${f_base}/releases/download/v0.1.0/${f_base}-0.1.0-aarch64-apple-darwin.tar.gz" \
-    --version "0.1.0" \
-    --sha256 "$DUMMY_SHA" \
-    --dry-run > "$ft_rendered"; then
-    fail "${ft_file}: failed bump-formula.sh --dry-run validation"
-    continue
-  fi
-  if ! ruby -c "$ft_rendered" >/dev/null 2>&1; then
-    ruby -c "$ft_rendered" >&2 || true
-    fail "${ft_file}: rendered formula template failed ruby -c"
-  fi
-  check_ruby_policy "$ft_rendered" "formula-template"
-done < <(find "${TAP_DIR}/Formula/templates" -maxdepth 1 -type f -name '*.rb.tmpl' 2>/dev/null | LC_ALL=C sort)
-ok "rendered & policy checked ${FORMULA_TMPL_COUNT} Formula template(s)${FORMULA_TMPL_TOKENS:+ (${FORMULA_TMPL_TOKENS})}"
 
 # 3. Check live Casks/*.rb (if any are activated)
 LIVE_CASK_COUNT=0
@@ -805,6 +886,7 @@ if [ -e "${TAP_DIR}/Casks/templates/owo-helper.rb.tmpl" ] || [ -e "${TAP_DIR}/Ca
   fail "retired owo-helper Cask must not exist (replaced by owo-macros Cask)"
 fi
 
+DUMMY_SHA="0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 TMPL_COUNT=0
 TMPL_TOKENS=""
 while IFS= read -r t_file; do

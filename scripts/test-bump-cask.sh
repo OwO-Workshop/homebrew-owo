@@ -285,6 +285,118 @@ assert_fails "rejects retired owo-control cask" \
 assert_fails "rejects retired owo-helper cask" \
   "$BUMP_SCRIPT" --tap-dir "$REPO_ROOT" --cask "owo-helper" --version 0.1.0 --sha256 "$VALID_SHA1" --dry-run
 
+# Test 11: Rejects top-level binary stanza
+TAP5="${TEST_WORK}/tap5"
+mkdir -p -- "${TAP5}/Casks/templates"
+cat > "${TAP5}/Casks/templates/owo-bin.rb.tmpl" <<'EOF'
+cask "owo-bin" do
+  version "__VERSION__"
+  sha256 "__SHA256__"
+  url "https://github.com/OwO-Workshop/owo-bin/releases/download/v#{version}/OwO-Bin-#{version}-arm64.dmg"
+  depends_on arch: :arm64
+  depends_on formula: "owo-workshop/owo/owo"
+  app "OwO Bin.app"
+  binary "#{appdir}/OwO Bin.app/Contents/MacOS/owo-bin"
+  uninstall quit: "dev.constdecimalserrno.owo-bin"
+  zap trash: ["~/Library/Application Support/owo-bin"]
+end
+EOF
+assert_fails "rejects top-level binary stanza" \
+  "$BUMP_SCRIPT" --tap-dir "$TAP5" --cask owo-bin --version 0.1.0 --sha256 "$VALID_SHA1"
+
+# Test 12: Rejects uninstall_preflight and uninstall_postflight stanzas
+TAP6="${TEST_WORK}/tap6"
+mkdir -p -- "${TAP6}/Casks/templates"
+cat > "${TAP6}/Casks/templates/owo-upre.rb.tmpl" <<'EOF'
+cask "owo-upre" do
+  version "__VERSION__"
+  sha256 "__SHA256__"
+  url "https://github.com/OwO-Workshop/owo-upre/releases/download/v#{version}/OwO-Upre-#{version}-arm64.dmg"
+  depends_on arch: :arm64
+  depends_on formula: "owo-workshop/owo/owo"
+  app "OwO Upre.app"
+  uninstall_preflight do
+    system_command "/usr/bin/true"
+  end
+  uninstall quit: "dev.constdecimalserrno.owo-upre"
+  zap trash: ["~/Library/Application Support/owo-upre"]
+end
+EOF
+assert_fails "rejects uninstall_preflight stanza" \
+  "$BUMP_SCRIPT" --tap-dir "$TAP6" --cask owo-upre --version 0.1.0 --sha256 "$VALID_SHA1"
+
+cat > "${TAP6}/Casks/templates/owo-upost.rb.tmpl" <<'EOF'
+cask "owo-upost" do
+  version "__VERSION__"
+  sha256 "__SHA256__"
+  url "https://github.com/OwO-Workshop/owo-upost/releases/download/v#{version}/OwO-Upost-#{version}-arm64.dmg"
+  depends_on arch: :arm64
+  depends_on formula: "owo-workshop/owo/owo"
+  app "OwO Upost.app"
+  uninstall_postflight do
+    system_command "/usr/bin/true"
+  end
+  uninstall quit: "dev.constdecimalserrno.owo-upost"
+  zap trash: ["~/Library/Application Support/owo-upost"]
+end
+EOF
+assert_fails "rejects uninstall_postflight stanza" \
+  "$BUMP_SCRIPT" --tap-dir "$TAP6" --cask owo-upost --version 0.1.0 --sha256 "$VALID_SHA1"
+
+# Test 13: Rejects brace-block syntax where do ... end is required
+TAP7="${TEST_WORK}/tap7"
+mkdir -p -- "${TAP7}/Casks/templates"
+cat > "${TAP7}/Casks/templates/owo-brace-pf.rb.tmpl" <<'EOF'
+cask "owo-brace-pf" do
+  version "__VERSION__"
+  sha256 "__SHA256__"
+  url "https://github.com/OwO-Workshop/owo-brace/releases/download/v#{version}/OwO-Brace-#{version}-arm64.dmg"
+  depends_on arch: :arm64
+  depends_on formula: "owo-workshop/owo/owo"
+  app "OwO Brace.app"
+  postflight { system_command "/usr/bin/true" }
+  uninstall quit: "dev.constdecimalserrno.owo-brace"
+  zap trash: ["~/Library/Application Support/owo-brace"]
+end
+EOF
+assert_fails "rejects brace-block postflight syntax" \
+  "$BUMP_SCRIPT" --tap-dir "$TAP7" --cask owo-brace-pf --version 0.1.0 --sha256 "$VALID_SHA1"
+
+cat > "${TAP7}/Casks/templates/owo-brace-cav.rb.tmpl" <<'EOF'
+cask "owo-brace-cav" do
+  version "__VERSION__"
+  sha256 "__SHA256__"
+  url "https://github.com/OwO-Workshop/owo-brace/releases/download/v#{version}/OwO-Brace-#{version}-arm64.dmg"
+  depends_on arch: :arm64
+  depends_on formula: "owo-workshop/owo/owo"
+  app "OwO Brace.app"
+  uninstall quit: "dev.constdecimalserrno.owo-brace"
+  zap trash: ["~/Library/Application Support/owo-brace"]
+  caveats { "inline brace caveats" }
+end
+EOF
+assert_fails "rejects brace-block caveats syntax" \
+  "$BUMP_SCRIPT" --tap-dir "$TAP7" --cask owo-brace-cav --version 0.1.0 --sha256 "$VALID_SHA1"
+
+# Test 14: Rejects .app/Contents/Resources/ mutation
+TAP8="${TEST_WORK}/tap8"
+mkdir -p -- "${TAP8}/Casks/templates"
+cat > "${TAP8}/Casks/templates/owo-res.rb.tmpl" <<'EOF'
+cask "owo-res" do
+  version "__VERSION__"
+  sha256 "__SHA256__"
+  url "https://github.com/OwO-Workshop/owo-res/releases/download/v#{version}/OwO-Res-#{version}-arm64.dmg"
+  depends_on arch: :arm64
+  depends_on formula: "owo-workshop/owo/owo"
+  app "OwO Res.app"
+  artifact "#{appdir}/OwO Res.app/Contents/Resources/owo-component.json", target: "#{HOMEBREW_PREFIX}/share/owo/components/res.json"
+  uninstall quit: "dev.constdecimalserrno.owo-res"
+  zap trash: ["~/Library/Application Support/owo-res"]
+end
+EOF
+assert_fails "rejects .app/Contents/Resources/ mutation" \
+  "$BUMP_SCRIPT" --tap-dir "$TAP8" --cask owo-res --version 0.1.0 --sha256 "$VALID_SHA1"
+
 printf 'Summary: %d passed, %d failed\n' "$PASS_COUNT" "$FAIL_COUNT"
 if [ "$FAIL_COUNT" -ne 0 ]; then
   exit 1

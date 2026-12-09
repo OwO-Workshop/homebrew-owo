@@ -1020,16 +1020,43 @@ git -C "$TAP_ALLOWLIST" add .
 assert_passes "allows suite meta-formulae and standalone companions without share/owo/components" \
   env OWO_TAP_AUDIT_TMPDIR="$TEST_WORK" /bin/bash "$AUDIT_SCRIPT" --tap-dir "$TAP_ALLOWLIST"
 
-# Test 28: Accepts valid Formula/templates/*.rb.tmpl rendered via bump-formula.sh --dry-run
-TAP_FTMPL_OK="${TEST_WORK}/tap-formula-tmpl-ok"
-setup_fixture_tap "$TAP_FTMPL_OK"
-mkdir -p -- "${TAP_FTMPL_OK}/Formula/templates"
-cat > "${TAP_FTMPL_OK}/Formula/templates/owo-future.rb.tmpl" <<'EOF'
-class OwoFuture < Formula
-  desc "Staged future formula template"
-  homepage "https://github.com/OwO-Workshop/owo-future"
-  url "__URL__"
-  sha256 "__SHA256__"
+# Test 28: Rejects retired files (Formula/owo-macros.rb, control-panel, owo-studio, code-buddy) and retired identifier references
+TAP_RETIRED_MACROS="${TEST_WORK}/tap-retired-macros-formula"
+setup_fixture_tap "$TAP_RETIRED_MACROS"
+cat > "${TAP_RETIRED_MACROS}/Formula/owo-macros.rb" <<'EOF'
+class OwoMacros < Formula
+  desc "Retired legacy shell formula"
+  homepage "https://github.com/OwO-Workshop/owo-macros"
+  url "https://github.com/OwO-Workshop/owo-macros/releases/download/v0.1.0/owo-macros-0.1.0.tar.gz"
+  sha256 "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  depends_on arch: :arm64
+  depends_on "owo-workshop/owo/owo"
+  def install
+    libexec.install "owo-macros"
+  end
+end
+EOF
+git -C "$TAP_RETIRED_MACROS" add .
+assert_fails "rejects retired Formula/owo-macros.rb" \
+  env OWO_TAP_AUDIT_TMPDIR="$TEST_WORK" /bin/bash "$AUDIT_SCRIPT" --tap-dir "$TAP_RETIRED_MACROS"
+
+for retired_name in control-panel owo-studio code-buddy; do
+  TAP_RET="${TEST_WORK}/tap-retired-${retired_name}"
+  setup_fixture_tap "$TAP_RET"
+  printf '# retired\n' > "${TAP_RET}/Formula/${retired_name}.rb"
+  git -C "$TAP_RET" add .
+  assert_fails "rejects retired Formula/${retired_name}.rb" \
+    env OWO_TAP_AUDIT_TMPDIR="$TEST_WORK" /bin/bash "$AUDIT_SCRIPT" --tap-dir "$TAP_RET"
+done
+
+TAP_RET_REF="${TEST_WORK}/tap-retired-id-ref"
+setup_fixture_tap "$TAP_RET_REF"
+cat > "${TAP_RET_REF}/Formula/owo-widget.rb" <<'EOF'
+class OwoWidget < Formula
+  desc "References retired owo-studio identifier"
+  homepage "https://github.com/OwO-Workshop/owo-widget"
+  url "https://github.com/OwO-Workshop/owo-widget/releases/download/v0.1.0/owo-widget-0.1.0-aarch64-apple-darwin.tar.gz"
+  sha256 "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
   license "Apache-2.0"
 
   depends_on arch: :arm64
@@ -1037,43 +1064,35 @@ class OwoFuture < Formula
   depends_on "owo-workshop/owo/owo"
 
   def install
-    libexec.install "owo-future"
-    (share/"owo/components/future.json").write <<~JSON
+    libexec.install "owo-widget"
+    (share/"owo/components/widget.json").write <<~JSON
       {
         "schema_version": 1,
-        "service_id": "future",
-        "display_name": "OwO Future",
-        "binary_path": "#{opt_libexec}/owo-future",
-        "config_file": "future.toml",
-        "config_schema_path": "#{opt_share}/owo/schemas/future.schema.json",
+        "service_id": "widget",
+        "display_name": "OwO Widget",
+        "binary_path": "#{opt_libexec}/owo-widget",
         "default_policy_tier": "off",
-        "purge_metadata": { "runtime_dir": "future" }
+        "purge_metadata": { "runtime_dir": "widget" }
       }
     JSON
-    (share/"owo/schemas/future.schema.json").write <<~JSON
-      {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "title": "OwO Future Config",
-        "type": "object"
-      }
-    JSON
+    (share/"owo/schemas/widget.schema.json").write '{"type":"object"}'
   end
 end
 EOF
-git -C "$TAP_FTMPL_OK" add .
-assert_passes "accepts valid Formula/templates/*.rb.tmpl via bump-formula.sh --dry-run" \
-  env OWO_TAP_AUDIT_TMPDIR="$TEST_WORK" /bin/bash "$AUDIT_SCRIPT" --tap-dir "$TAP_FTMPL_OK"
+git -C "$TAP_RET_REF" add .
+assert_fails "rejects retired identifier (owo-studio) referenced inside Formula" \
+  env OWO_TAP_AUDIT_TMPDIR="$TEST_WORK" /bin/bash "$AUDIT_SCRIPT" --tap-dir "$TAP_RET_REF"
 
-# Test 29: Rejects Formula/templates/*.rb.tmpl missing share/owo/components
-TAP_FTMPL_NOMANIFEST="${TEST_WORK}/tap-formula-tmpl-no-manifest"
-setup_fixture_tap "$TAP_FTMPL_NOMANIFEST"
-mkdir -p -- "${TAP_FTMPL_NOMANIFEST}/Formula/templates"
-cat > "${TAP_FTMPL_NOMANIFEST}/Formula/templates/owo-future.rb.tmpl" <<'EOF'
-class OwoFuture < Formula
-  desc "Staged future formula template missing manifest"
-  homepage "https://github.com/OwO-Workshop/owo-future"
-  url "__URL__"
-  sha256 "__SHA256__"
+# Test 29: Fails closed on raw commit-SHA archive URL in product formula (suites remain allowed per Test 27)
+TAP_COMMIT_SHA="${TEST_WORK}/tap-product-commit-sha"
+setup_fixture_tap "$TAP_COMMIT_SHA"
+cat > "${TAP_COMMIT_SHA}/Formula/owo-widget.rb" <<'EOF'
+class OwoWidget < Formula
+  desc "Product formula with raw commit-SHA archive URL"
+  homepage "https://github.com/OwO-Workshop/owo-widget"
+  url "https://github.com/OwO-Workshop/owo-widget/archive/e6d73599a528e26804aed06e2c96ca3c2042fbb4.tar.gz"
+  version "0.1.0"
+  sha256 "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
   license "Apache-2.0"
 
   depends_on arch: :arm64
@@ -1081,74 +1100,184 @@ class OwoFuture < Formula
   depends_on "owo-workshop/owo/owo"
 
   def install
-    libexec.install "owo-future"
-  end
-end
-EOF
-git -C "$TAP_FTMPL_NOMANIFEST" add .
-assert_fails "rejects Formula/templates/*.rb.tmpl missing share/owo/components" \
-  env OWO_TAP_AUDIT_TMPDIR="$TEST_WORK" /bin/bash "$AUDIT_SCRIPT" --tap-dir "$TAP_FTMPL_NOMANIFEST"
-
-# Test 30: Rejects Formula/templates/*.rb.tmpl leaking a binary into bin/
-TAP_FTMPL_BIN="${TEST_WORK}/tap-formula-tmpl-bin"
-setup_fixture_tap "$TAP_FTMPL_BIN"
-mkdir -p -- "${TAP_FTMPL_BIN}/Formula/templates"
-cat > "${TAP_FTMPL_BIN}/Formula/templates/owo-future.rb.tmpl" <<'EOF'
-class OwoFuture < Formula
-  desc "Staged future formula template leaking into bin"
-  homepage "https://github.com/OwO-Workshop/owo-future"
-  url "__URL__"
-  sha256 "__SHA256__"
-  license "Apache-2.0"
-
-  depends_on arch: :arm64
-  depends_on :macos
-  depends_on "owo-workshop/owo/owo"
-
-  def install
-    bin.install "owo-future"
-    (share/"owo/components/future.json").write <<~JSON
+    libexec.install "owo-widget"
+    (share/"owo/components/widget.json").write <<~JSON
       {
         "schema_version": 1,
-        "service_id": "future",
-        "display_name": "OwO Future",
-        "binary_path": "#{opt_libexec}/owo-future",
+        "service_id": "widget",
+        "display_name": "OwO Widget",
+        "binary_path": "#{opt_libexec}/owo-widget",
         "default_policy_tier": "off",
-        "purge_metadata": { "runtime_dir": "future" }
+        "purge_metadata": { "runtime_dir": "widget" }
       }
     JSON
-    (share/"owo/schemas/future.schema.json").write '{"type":"object"}'
+    (share/"owo/schemas/widget.schema.json").write '{"type":"object"}'
   end
 end
 EOF
-git -C "$TAP_FTMPL_BIN" add .
-assert_fails "rejects Formula/templates/*.rb.tmpl leaking a binary into bin/" \
-  env OWO_TAP_AUDIT_TMPDIR="$TEST_WORK" /bin/bash "$AUDIT_SCRIPT" --tap-dir "$TAP_FTMPL_BIN"
+git -C "$TAP_COMMIT_SHA" add .
+assert_fails "rejects raw commit-SHA archive URL in product formula" \
+  env OWO_TAP_AUDIT_TMPDIR="$TEST_WORK" /bin/bash "$AUDIT_SCRIPT" --tap-dir "$TAP_COMMIT_SHA"
 
-# Test 31: Preserves formula token basename for allowlisted Formula/templates/*.rb.tmpl
-TAP_FTMPL_ALLOW="${TEST_WORK}/tap-formula-tmpl-allowlisted"
-setup_fixture_tap "$TAP_FTMPL_ALLOW"
-mkdir -p -- "${TAP_FTMPL_ALLOW}/Formula/templates"
-cat > "${TAP_FTMPL_ALLOW}/Formula/templates/owo-monitor.rb.tmpl" <<'EOF'
-class OwoMonitor < Formula
-  desc "Staged allowlisted companion template"
-  homepage "https://github.com/OwO-Workshop/owo-harness"
-  url "__URL__"
-  sha256 "__SHA256__"
-  license "MIT"
+# Test 30: Validates nested ui_surface, cold_start, and purge_metadata fields in inline owo-component.json
+TAP_NESTED_OK="${TEST_WORK}/tap-nested-manifest-ok"
+setup_fixture_tap "$TAP_NESTED_OK"
+cat > "${TAP_NESTED_OK}/Formula/owo-widget.rb" <<'EOF'
+class OwoWidget < Formula
+  desc "Product formula with valid nested manifest fields"
+  homepage "https://github.com/OwO-Workshop/owo-widget"
+  url "https://github.com/OwO-Workshop/owo-widget/releases/download/v0.1.0/owo-widget-0.1.0-aarch64-apple-darwin.tar.gz"
+  sha256 "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  license "Apache-2.0"
 
   depends_on arch: :arm64
   depends_on :macos
   depends_on "owo-workshop/owo/owo"
 
   def install
-    libexec.install "bin/owo-monitor"
+    libexec.install "owo-widget"
+    (share/"owo/components/widget.json").write <<~JSON
+      {
+        "schema_version": 1,
+        "service_id": "widget",
+        "display_name": "OwO Widget",
+        "binary_path": "#{opt_libexec}/owo-widget",
+        "default_policy_tier": "off",
+        "ui_surface": {
+          "surface": "widget",
+          "title": "OwO Widget",
+          "description": "Widget panel",
+          "bundle_dir": "ui/widget",
+          "icon": "widget.svg"
+        },
+        "purge_metadata": {
+          "runtime_dir": "widget",
+          "bundle_id": "dev.constdecimalserrno.owo-widget",
+          "keychain_service": "owo-widget",
+          "tcc_reset": false
+        },
+        "cold_start": {
+          "kind": "launchd",
+          "label": "dev.constdecimalserrno.owo-widget"
+        }
+      }
+    JSON
+    (share/"owo/schemas/widget.schema.json").write '{"type":"object"}'
   end
 end
 EOF
-git -C "$TAP_FTMPL_ALLOW" add .
-assert_passes "preserves formula token basename for allowlisted Formula/templates/owo-monitor.rb.tmpl" \
-  env OWO_TAP_AUDIT_TMPDIR="$TEST_WORK" /bin/bash "$AUDIT_SCRIPT" --tap-dir "$TAP_FTMPL_ALLOW"
+git -C "$TAP_NESTED_OK" add .
+assert_passes "accepts inline component manifest with valid nested ui_surface, cold_start, and purge_metadata" \
+  env OWO_TAP_AUDIT_TMPDIR="$TEST_WORK" /bin/bash "$AUDIT_SCRIPT" --tap-dir "$TAP_NESTED_OK"
+
+TAP_BAD_UI="${TEST_WORK}/tap-bad-ui-surface"
+setup_fixture_tap "$TAP_BAD_UI"
+cat > "${TAP_BAD_UI}/Formula/owo-widget.rb" <<'EOF'
+class OwoWidget < Formula
+  desc "Product formula with traversal in ui_surface.bundle_dir"
+  homepage "https://github.com/OwO-Workshop/owo-widget"
+  url "https://github.com/OwO-Workshop/owo-widget/releases/download/v0.1.0/owo-widget-0.1.0-aarch64-apple-darwin.tar.gz"
+  sha256 "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  license "Apache-2.0"
+
+  depends_on arch: :arm64
+  depends_on :macos
+  depends_on "owo-workshop/owo/owo"
+
+  def install
+    libexec.install "owo-widget"
+    (share/"owo/components/widget.json").write <<~JSON
+      {
+        "schema_version": 1,
+        "service_id": "widget",
+        "display_name": "OwO Widget",
+        "binary_path": "#{opt_libexec}/owo-widget",
+        "default_policy_tier": "off",
+        "ui_surface": {
+          "surface": "widget",
+          "title": "OwO Widget",
+          "description": "Widget panel",
+          "bundle_dir": "../escape"
+        },
+        "purge_metadata": { "runtime_dir": "widget" }
+      }
+    JSON
+    (share/"owo/schemas/widget.schema.json").write '{"type":"object"}'
+  end
+end
+EOF
+git -C "$TAP_BAD_UI" add .
+assert_fails "rejects inline component manifest with path traversal in ui_surface.bundle_dir" \
+  env OWO_TAP_AUDIT_TMPDIR="$TEST_WORK" /bin/bash "$AUDIT_SCRIPT" --tap-dir "$TAP_BAD_UI"
+
+TAP_BAD_COLD="${TEST_WORK}/tap-bad-cold-start"
+setup_fixture_tap "$TAP_BAD_COLD"
+cat > "${TAP_BAD_COLD}/Formula/owo-widget.rb" <<'EOF'
+class OwoWidget < Formula
+  desc "Product formula with invalid cold_start.kind"
+  homepage "https://github.com/OwO-Workshop/owo-widget"
+  url "https://github.com/OwO-Workshop/owo-widget/releases/download/v0.1.0/owo-widget-0.1.0-aarch64-apple-darwin.tar.gz"
+  sha256 "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  license "Apache-2.0"
+
+  depends_on arch: :arm64
+  depends_on :macos
+  depends_on "owo-workshop/owo/owo"
+
+  def install
+    libexec.install "owo-widget"
+    (share/"owo/components/widget.json").write <<~JSON
+      {
+        "schema_version": 1,
+        "service_id": "widget",
+        "display_name": "OwO Widget",
+        "binary_path": "#{opt_libexec}/owo-widget",
+        "default_policy_tier": "off",
+        "purge_metadata": { "runtime_dir": "widget" },
+        "cold_start": { "kind": "systemd" }
+      }
+    JSON
+    (share/"owo/schemas/widget.schema.json").write '{"type":"object"}'
+  end
+end
+EOF
+git -C "$TAP_BAD_COLD" add .
+assert_fails "rejects inline component manifest with invalid cold_start.kind" \
+  env OWO_TAP_AUDIT_TMPDIR="$TEST_WORK" /bin/bash "$AUDIT_SCRIPT" --tap-dir "$TAP_BAD_COLD"
+
+TAP_BAD_PURGE="${TEST_WORK}/tap-bad-purge-metadata"
+setup_fixture_tap "$TAP_BAD_PURGE"
+cat > "${TAP_BAD_PURGE}/Formula/owo-widget.rb" <<'EOF'
+class OwoWidget < Formula
+  desc "Product formula with invalid purge_metadata.tcc_reset"
+  homepage "https://github.com/OwO-Workshop/owo-widget"
+  url "https://github.com/OwO-Workshop/owo-widget/releases/download/v0.1.0/owo-widget-0.1.0-aarch64-apple-darwin.tar.gz"
+  sha256 "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  license "Apache-2.0"
+
+  depends_on arch: :arm64
+  depends_on :macos
+  depends_on "owo-workshop/owo/owo"
+
+  def install
+    libexec.install "owo-widget"
+    (share/"owo/components/widget.json").write <<~JSON
+      {
+        "schema_version": 1,
+        "service_id": "widget",
+        "display_name": "OwO Widget",
+        "binary_path": "#{opt_libexec}/owo-widget",
+        "default_policy_tier": "off",
+        "purge_metadata": { "runtime_dir": "widget", "tcc_reset": "yes" }
+      }
+    JSON
+    (share/"owo/schemas/widget.schema.json").write '{"type":"object"}'
+  end
+end
+EOF
+git -C "$TAP_BAD_PURGE" add .
+assert_fails "rejects inline component manifest with non-boolean purge_metadata.tcc_reset" \
+  env OWO_TAP_AUDIT_TMPDIR="$TEST_WORK" /bin/bash "$AUDIT_SCRIPT" --tap-dir "$TAP_BAD_PURGE"
 
 # Test 32: Rejects Cask referencing or mutating .app/Contents/Resources/
 TAP_CASK_RES="${TEST_WORK}/tap-cask-resources"
