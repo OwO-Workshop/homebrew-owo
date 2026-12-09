@@ -56,7 +56,7 @@ ok() {
 
 check_ruby_policy() {
   local file="$1"
-  local kind="$2" # formula | cask | cask-template
+  local kind="$2" # formula | formula-template | cask | cask-template
   local token
   token="$(basename -- "$file" .rb)"
 
@@ -67,7 +67,7 @@ check_ruby_policy() {
 
   # 2a. Mandatory Shared Runtime Core Rule: product formulae (other than owo)
   #     and casks must declare the lightweight owo runtime core dependency.
-  if [ "$kind" = "formula" ]; then
+  if [ "$kind" = "formula" ] || [ "$kind" = "formula-template" ]; then
     case "$token" in
       owo)
         ;;
@@ -89,7 +89,7 @@ check_ruby_policy() {
   local bad_deps=""
   owo_deps="$(grep -E '^[[:space:]]*depends_on[[:space:]]+.*["'\'']([^"'\'']*/)?(owo(-|["'\''])|control-panel["'\''])' "$file" || true)"
   if [ -n "$owo_deps" ]; then
-    if [ "$kind" = "formula" ]; then
+    if [ "$kind" = "formula" ] || [ "$kind" = "formula-template" ]; then
       case "$token" in
         owo)
           bad_deps="$owo_deps"
@@ -176,7 +176,7 @@ check_ruby_policy() {
   # 6. One-CLI PATH policy: only Formula/owo.rb may install bin/owo onto PATH;
   #    all other product daemons/helpers live in libexec/, and Casks must not
   #    declare top-level binary stanzas.
-  if [ "$kind" = "formula" ]; then
+  if [ "$kind" = "formula" ] || [ "$kind" = "formula-template" ]; then
     if ruby -e '
       path, token = ARGV[0], ARGV[1]
       in_heredoc = nil
@@ -266,7 +266,7 @@ check_ruby_policy() {
   # 7. Socket-activated launchd service block policy (fail closed if any formula
   #    declares a service do block with keep_alive != false, run_at_load != false,
   #    or a bin/ path instead of opt_libexec/).
-  if [ "$kind" = "formula" ]; then
+  if [ "$kind" = "formula" ] || [ "$kind" = "formula-template" ]; then
     if ruby -e '
       path = ARGV[0]
       in_heredoc = nil
@@ -338,6 +338,153 @@ check_ruby_policy() {
     else
       fail "${file}: violates launchd socket-activated service block policy"
     fi
+  fi
+
+  # 8. Drop-in component manifest & schema policy: every active component formula
+  #    (excluding allowlisted Persona Suite meta-formulae and standalone non-owod
+  #    companions) must declaratively install share/owo/components/<service_id>.json
+  #    and share/owo/schemas/<service_id>.schema.json, and any inline JSON manifest
+  #    must conform to component-manifest.schema.json.
+  if [ "$kind" = "formula" ] || [ "$kind" = "formula-template" ]; then
+    case "$token" in
+      owo-suite-dev|owo-suite-maker|owo-suite-hardware|owo-monitor|owo-statusline)
+        ;;
+      *)
+        if ruby -rjson -e '
+          path = ARGV[0]
+          lines = File.readlines(path)
+          in_heredoc = nil
+          in_caveats = false
+          in_test = false
+          has_component_manifest = false
+          has_component_schema = false
+          reserved_ids = %w[
+            owo mcp-policy mcp_policy active_profile resolved_mcp_profile
+            theme hotkeys agents security updates profiles helper_hotkeys
+            helper_actions mcp_policy_valid loaded_files components
+          ]
+          valid_tiers = %w[off read-only prompt-user allow]
+          i = 0
+          while i < lines.length
+            line = lines[i]
+            if in_heredoc
+              in_heredoc = nil if line.strip == in_heredoc
+              i += 1
+              next
+            end
+            if line =~ /^\s*def caveats\b/
+              in_caveats = true
+            elsif line =~ /^\s*test do\b/
+              in_test = true
+            end
+            if (in_caveats || in_test) && line =~ /^  end\s*$/
+              in_caveats = false
+              in_test = false
+              i += 1
+              next
+            end
+            if in_caveats || in_test || line.lstrip.start_with?("#")
+              if (m = line.match(/<<[-~]?[\x27"]?([A-Z_]+)[\x27"]?/))
+                in_heredoc = m[1]
+              end
+              i += 1
+              next
+            end
+
+            code = line.sub(/(?:^|\s)#.*$/, "")
+            has_component_manifest = true if code =~ %r{share\s*/\s*["\x27]owo/components(?:/[^"\x27]+)?["\x27]}
+            has_component_schema = true if code =~ %r{share\s*/\s*["\x27]owo/schemas(?:/[^"\x27]+)?["\x27]}
+
+            if (mm = code.match(%r{share\s*/\s*["\x27]owo/components/([a-z0-9][a-z0-9_-]*)\.json["\x27]\)\.write\s+<<[-~]?[\x27"]?([A-Z_]+)[\x27"]?}))
+              expected_stem = mm[1]
+              delim = mm[2]
+              start_line = i + 1
+              buf = []
+              i += 1
+              while i < lines.length && lines[i].strip != delim
+                buf << lines[i]
+                i += 1
+              end
+              raw = buf.join.gsub(/#\{[^}]+\}/, "/opt/homebrew/opt/owo/placeholder")
+              begin
+                data = JSON.parse(raw)
+              rescue JSON::ParserError => e
+                warn "#{path}:#{start_line}: invalid inline component manifest JSON: #{e.message}"
+                exit 1
+              end
+              unless data.is_a?(Hash)
+                warn "#{path}:#{start_line}: component manifest must be a JSON object"
+                exit 1
+              end
+              unless data["schema_version"] == 1
+                warn "#{path}:#{start_line}: component manifest schema_version must be 1"
+                exit 1
+              end
+              sid = data["service_id"]
+              unless sid.is_a?(String) && sid =~ /\A[a-z0-9][a-z0-9_-]{0,31}\z/ && !reserved_ids.include?(sid)
+                warn "#{path}:#{start_line}: invalid or reserved service_id #{sid.inspect}"
+                exit 1
+              end
+              if sid != expected_stem
+                warn "#{path}:#{start_line}: manifest filename stem #{expected_stem.inspect} does not match service_id #{sid.inspect}"
+                exit 1
+              end
+              dname = data["display_name"]
+              unless dname.is_a?(String) && !dname.empty? && dname.length <= 64
+                warn "#{path}:#{start_line}: invalid display_name #{dname.inspect}"
+                exit 1
+              end
+              bpath = data["binary_path"]
+              unless bpath.is_a?(String) && !bpath.empty? && bpath.length <= 512 && bpath !~ %r{(^|/)\.\.(/|$)}
+                warn "#{path}:#{start_line}: invalid binary_path #{bpath.inspect}"
+                exit 1
+              end
+              unless valid_tiers.include?(data["default_policy_tier"])
+                warn "#{path}:#{start_line}: invalid default_policy_tier #{data["default_policy_tier"].inspect}"
+                exit 1
+              end
+              pm = data["purge_metadata"]
+              unless pm.is_a?(Hash) && pm["runtime_dir"].is_a?(String) && pm["runtime_dir"] =~ /\A[a-z0-9][a-z0-9_-]{0,31}\z/
+                warn "#{path}:#{start_line}: invalid purge_metadata.runtime_dir #{pm.inspect}"
+                exit 1
+              end
+              if data.key?("config_file") && data["config_file"] != "#{sid}.toml"
+                warn "#{path}:#{start_line}: config_file #{data["config_file"].inspect} must match #{sid}.toml"
+                exit 1
+              end
+              %w[direct_socket config_schema_path].each do |opt_path_key|
+                next unless data.key?(opt_path_key)
+                v = data[opt_path_key]
+                unless v.is_a?(String) && !v.empty? && v !~ %r{(^|/)\.\.(/|$)}
+                  warn "#{path}:#{start_line}: invalid #{opt_path_key} #{v.inspect}"
+                  exit 1
+                end
+              end
+              i += 1
+              next
+            end
+
+            if (m = line.match(/<<[-~]?[\x27"]?([A-Z_]+)[\x27"]?/))
+              in_heredoc = m[1]
+            end
+            i += 1
+          end
+
+          unless has_component_manifest
+            warn "#{path}: missing required drop-in manifest install under share/\"owo/components\""
+            exit 1
+          end
+          unless has_component_schema
+            warn "#{path}: missing required drop-in config schema install under share/\"owo/schemas\""
+            exit 1
+          end
+        ' "$file"; then
+          :
+        else
+          fail "${file}: violates drop-in component manifest/schema policy"
+        fi
+        ;;
+    esac
   fi
 }
 
@@ -551,6 +698,41 @@ fi
 
 # 2b. Check launchd plist templates (inline in Formula/*.rb and standalone *.plist / *.plist.tmpl)
 check_launchd_plists
+
+# 2c. Validate any staged Formula/templates/*.rb.tmpl via bump-formula.sh --dry-run
+FORMULA_TMPL_COUNT=0
+FORMULA_TMPL_TOKENS=""
+DUMMY_SHA="0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+while IFS= read -r ft_file; do
+  [ -z "$ft_file" ] && continue
+  FORMULA_TMPL_COUNT=$((FORMULA_TMPL_COUNT + 1))
+  f_base="$(basename -- "$ft_file" .rb.tmpl)"
+  if [ -z "$FORMULA_TMPL_TOKENS" ]; then
+    FORMULA_TMPL_TOKENS="$f_base"
+  else
+    FORMULA_TMPL_TOKENS="${FORMULA_TMPL_TOKENS} ${f_base}"
+  fi
+  ft_stage_tap="${AUDIT_WORK}/formula-tmpl-${f_base}"
+  mkdir -p -- "${ft_stage_tap}/Formula"
+  cp -- "$ft_file" "${ft_stage_tap}/Formula/${f_base}.rb"
+  ft_rendered="${AUDIT_WORK}/formula-tmpl-${f_base}.rb"
+  if ! "${SCRIPT_DIR}/bump-formula.sh" \
+    --tap-dir "$ft_stage_tap" \
+    --formula "$f_base" \
+    --url "https://github.com/OwO-Workshop/${f_base}/releases/download/v0.1.0/${f_base}-0.1.0-aarch64-apple-darwin.tar.gz" \
+    --version "0.1.0" \
+    --sha256 "$DUMMY_SHA" \
+    --dry-run > "$ft_rendered"; then
+    fail "${ft_file}: failed bump-formula.sh --dry-run validation"
+    continue
+  fi
+  if ! ruby -c "$ft_rendered" >/dev/null 2>&1; then
+    ruby -c "$ft_rendered" >&2 || true
+    fail "${ft_file}: rendered formula template failed ruby -c"
+  fi
+  check_ruby_policy "$ft_rendered" "formula-template"
+done < <(find "${TAP_DIR}/Formula/templates" -maxdepth 1 -type f -name '*.rb.tmpl' 2>/dev/null | LC_ALL=C sort)
+ok "rendered & policy checked ${FORMULA_TMPL_COUNT} Formula template(s)${FORMULA_TMPL_TOKENS:+ (${FORMULA_TMPL_TOKENS})}"
 
 # 3. Check live Casks/*.rb (if any are activated)
 LIVE_CASK_COUNT=0

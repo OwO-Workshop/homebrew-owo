@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# TDD test suite for scripts/audit-tap.sh One-CLI PATH policy enforcement.
+# TDD test suite for scripts/audit-tap.sh policy enforcement.
 # Compatible with macOS /bin/bash 3.2; never uses /tmp or /private/tmp.
 set -euo pipefail
 
@@ -165,6 +165,28 @@ class Owo < Formula
       </dict>
       </plist>
     XML
+    (share/"owo/components/hardware.json").write <<~JSON
+      {
+        "schema_version": 1,
+        "service_id": "hardware",
+        "display_name": "OwO Hardware Broker",
+        "binary_path": "#{opt_libexec}/owo-hw-broker",
+        "direct_socket": "~/Library/Application Support/owo/hardware/broker.sock",
+        "config_file": "hardware.toml",
+        "config_schema_path": "#{opt_share}/owo/schemas/hardware.schema.json",
+        "default_policy_tier": "off",
+        "purge_metadata": { "runtime_dir": "hardware" },
+        "cold_start": { "kind": "launchd", "label": "dev.constdecimalserrno.owo-hw-broker" }
+      }
+    JSON
+    (share/"owo/schemas/hardware.schema.json").write <<~JSON
+      {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": "https://owo-workshop.github.io/owo-spec/schemas/v1/hardware.schema.json",
+        "title": "OwO Hardware Config",
+        "type": "object"
+      }
+    JSON
   end
 
   def caveats
@@ -235,6 +257,28 @@ class OwoPrint < Formula
       </dict>
       </plist>
     XML
+    (share/"owo/components/print.json").write <<~JSON
+      {
+        "schema_version": 1,
+        "service_id": "print",
+        "display_name": "OwO Print",
+        "binary_path": "#{opt_libexec}/owo-printd",
+        "direct_socket": "~/Library/Application Support/owo/print/control.sock",
+        "config_file": "print.toml",
+        "config_schema_path": "#{opt_share}/owo/schemas/print.schema.json",
+        "default_policy_tier": "off",
+        "purge_metadata": { "runtime_dir": "print" },
+        "cold_start": { "kind": "launchd", "label": "dev.constdecimalserrno.owo-printd" }
+      }
+    JSON
+    (share/"owo/schemas/print.schema.json").write <<~JSON
+      {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": "https://owo-workshop.github.io/owo-spec/schemas/v1/print.schema.json",
+        "title": "OwO Print Config",
+        "type": "object"
+      }
+    JSON
   end
 
   def caveats
@@ -304,6 +348,28 @@ class OwoMaker < Formula
       </dict>
       </plist>
     XML
+    (share/"owo/components/maker.json").write <<~JSON
+      {
+        "schema_version": 1,
+        "service_id": "maker",
+        "display_name": "OwO Maker",
+        "binary_path": "#{opt_libexec}/owo-maker",
+        "direct_socket": "~/Library/Application Support/owo/maker/control.sock",
+        "config_file": "maker.toml",
+        "config_schema_path": "#{opt_share}/owo/schemas/maker.schema.json",
+        "default_policy_tier": "off",
+        "purge_metadata": { "runtime_dir": "maker" },
+        "cold_start": { "kind": "launchd", "label": "dev.constdecimalserrno.owo-maker" }
+      }
+    JSON
+    (share/"owo/schemas/maker.schema.json").write <<~JSON
+      {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": "https://owo-workshop.github.io/owo-spec/schemas/v1/maker.schema.json",
+        "title": "OwO Maker Config",
+        "type": "object"
+      }
+    JSON
   end
 
   test do
@@ -478,6 +544,25 @@ class OwoGood < Formula
 
   def install
     system "cargo", "install", *std_cargo_args(root: libexec, path: "crates/owo-good")
+    (share/"owo/components/good.json").write <<~JSON
+      {
+        "schema_version": 1,
+        "service_id": "good",
+        "display_name": "OwO Good",
+        "binary_path": "#{opt_libexec}/owo-good",
+        "config_file": "good.toml",
+        "config_schema_path": "#{opt_share}/owo/schemas/good.schema.json",
+        "default_policy_tier": "off",
+        "purge_metadata": { "runtime_dir": "good" }
+      }
+    JSON
+    (share/"owo/schemas/good.schema.json").write <<~JSON
+      {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "OwO Good Config",
+        "type": "object"
+      }
+    JSON
   end
 end
 EOF
@@ -781,6 +866,264 @@ EOF
 git -C "$TAP_LEGACY_HARNESS" add .
 assert_fails "rejects owo-harness formula installing into bin/ (allowlist removed)" \
   env OWO_TAP_AUDIT_TMPDIR="$TEST_WORK" /bin/bash "$AUDIT_SCRIPT" --tap-dir "$TAP_LEGACY_HARNESS"
+
+# Test 24: Rejects component formula omitting share/owo/components manifest install
+TAP_NO_MANIFEST="${TEST_WORK}/tap-no-manifest"
+setup_fixture_tap "$TAP_NO_MANIFEST"
+cat > "${TAP_NO_MANIFEST}/Formula/owo-widget.rb" <<'EOF'
+class OwoWidget < Formula
+  desc "Component formula missing drop-in manifest"
+  homepage "https://github.com/OwO-Workshop/owo-widget"
+  url "https://github.com/OwO-Workshop/owo-widget/releases/download/v0.1.0/owo-widget-0.1.0-aarch64-apple-darwin.tar.gz"
+  sha256 "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  license "Apache-2.0"
+
+  depends_on arch: :arm64
+  depends_on :macos
+  depends_on "owo-workshop/owo/owo"
+
+  def install
+    libexec.install "owo-widget"
+    (share/"owo/schemas/widget.schema.json").write '{"type":"object"}'
+  end
+end
+EOF
+git -C "$TAP_NO_MANIFEST" add .
+assert_fails "rejects component formula omitting share/owo/components manifest" \
+  env OWO_TAP_AUDIT_TMPDIR="$TEST_WORK" /bin/bash "$AUDIT_SCRIPT" --tap-dir "$TAP_NO_MANIFEST"
+
+# Test 25: Rejects component formula omitting share/owo/schemas schema install
+TAP_NO_SCHEMA="${TEST_WORK}/tap-no-schema"
+setup_fixture_tap "$TAP_NO_SCHEMA"
+cat > "${TAP_NO_SCHEMA}/Formula/owo-widget.rb" <<'EOF'
+class OwoWidget < Formula
+  desc "Component formula missing drop-in schema"
+  homepage "https://github.com/OwO-Workshop/owo-widget"
+  url "https://github.com/OwO-Workshop/owo-widget/releases/download/v0.1.0/owo-widget-0.1.0-aarch64-apple-darwin.tar.gz"
+  sha256 "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  license "Apache-2.0"
+
+  depends_on arch: :arm64
+  depends_on :macos
+  depends_on "owo-workshop/owo/owo"
+
+  def install
+    libexec.install "owo-widget"
+    (share/"owo/components/widget.json").write <<~JSON
+      {
+        "schema_version": 1,
+        "service_id": "widget",
+        "display_name": "OwO Widget",
+        "binary_path": "#{opt_libexec}/owo-widget",
+        "default_policy_tier": "off",
+        "purge_metadata": { "runtime_dir": "widget" }
+      }
+    JSON
+  end
+end
+EOF
+git -C "$TAP_NO_SCHEMA" add .
+assert_fails "rejects component formula omitting share/owo/schemas schema" \
+  env OWO_TAP_AUDIT_TMPDIR="$TEST_WORK" /bin/bash "$AUDIT_SCRIPT" --tap-dir "$TAP_NO_SCHEMA"
+
+# Test 26: Rejects inline component manifest with mismatched service_id or invalid schema_version
+TAP_BAD_MANIFEST="${TEST_WORK}/tap-bad-manifest"
+setup_fixture_tap "$TAP_BAD_MANIFEST"
+cat > "${TAP_BAD_MANIFEST}/Formula/owo-widget.rb" <<'EOF'
+class OwoWidget < Formula
+  desc "Component formula with mismatched manifest service_id"
+  homepage "https://github.com/OwO-Workshop/owo-widget"
+  url "https://github.com/OwO-Workshop/owo-widget/releases/download/v0.1.0/owo-widget-0.1.0-aarch64-apple-darwin.tar.gz"
+  sha256 "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  license "Apache-2.0"
+
+  depends_on arch: :arm64
+  depends_on :macos
+  depends_on "owo-workshop/owo/owo"
+
+  def install
+    libexec.install "owo-widget"
+    (share/"owo/components/widget.json").write <<~JSON
+      {
+        "schema_version": 1,
+        "service_id": "wrong-id",
+        "display_name": "OwO Widget",
+        "binary_path": "#{opt_libexec}/owo-widget",
+        "default_policy_tier": "off",
+        "purge_metadata": { "runtime_dir": "widget" }
+      }
+    JSON
+    (share/"owo/schemas/widget.schema.json").write '{"type":"object"}'
+  end
+end
+EOF
+git -C "$TAP_BAD_MANIFEST" add .
+assert_fails "rejects inline component manifest with mismatched service_id" \
+  env OWO_TAP_AUDIT_TMPDIR="$TEST_WORK" /bin/bash "$AUDIT_SCRIPT" --tap-dir "$TAP_BAD_MANIFEST"
+
+# Test 27: Allows suite meta-formulae and standalone companions without share/owo/components
+TAP_ALLOWLIST="${TEST_WORK}/tap-allowlist-companions"
+setup_fixture_tap "$TAP_ALLOWLIST"
+cat > "${TAP_ALLOWLIST}/Formula/owo-suite-dev.rb" <<'EOF'
+class OwoSuiteDev < Formula
+  desc "Suite meta-formula"
+  homepage "https://github.com/OwO-Workshop/homebrew-owo"
+  url "https://github.com/OwO-Workshop/homebrew-owo/archive/e6d73599a528e26804aed06e2c96ca3c2042fbb4.tar.gz"
+  version "0.1.0"
+  sha256 "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  license "MIT"
+
+  depends_on arch: :arm64
+  depends_on :macos
+  depends_on "owo-workshop/owo/owo"
+
+  def install
+    (pkgshare/"suite.txt").write "profile=dev\n"
+  end
+end
+EOF
+cat > "${TAP_ALLOWLIST}/Formula/owo-monitor.rb" <<'EOF'
+class OwoMonitor < Formula
+  desc "Standalone companion TUI"
+  homepage "https://github.com/OwO-Workshop/owo-harness"
+  url "https://github.com/OwO-Workshop/owo-harness/releases/download/companions-v0.2.0/owo-monitor-0.2.0-aarch64-apple-darwin.tar.gz"
+  sha256 "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  license "MIT"
+
+  depends_on arch: :arm64
+  depends_on :macos
+  depends_on "owo-workshop/owo/owo"
+
+  def install
+    libexec.install "bin/owo-monitor"
+  end
+end
+EOF
+cat > "${TAP_ALLOWLIST}/Formula/owo-statusline.rb" <<'EOF'
+class OwoStatusline < Formula
+  desc "Standalone companion statusline"
+  homepage "https://github.com/OwO-Workshop/owo-harness"
+  url "https://github.com/OwO-Workshop/owo-harness/releases/download/companions-v0.2.0/owo-statusline-0.2.0-aarch64-apple-darwin.tar.gz"
+  sha256 "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  license "MIT"
+
+  depends_on arch: :arm64
+  depends_on :macos
+  depends_on "owo-workshop/owo/owo"
+
+  def install
+    libexec.install "statusline.py"
+  end
+end
+EOF
+git -C "$TAP_ALLOWLIST" add .
+assert_passes "allows suite meta-formulae and standalone companions without share/owo/components" \
+  env OWO_TAP_AUDIT_TMPDIR="$TEST_WORK" /bin/bash "$AUDIT_SCRIPT" --tap-dir "$TAP_ALLOWLIST"
+
+# Test 28: Accepts valid Formula/templates/*.rb.tmpl rendered via bump-formula.sh --dry-run
+TAP_FTMPL_OK="${TEST_WORK}/tap-formula-tmpl-ok"
+setup_fixture_tap "$TAP_FTMPL_OK"
+mkdir -p -- "${TAP_FTMPL_OK}/Formula/templates"
+cat > "${TAP_FTMPL_OK}/Formula/templates/owo-future.rb.tmpl" <<'EOF'
+class OwoFuture < Formula
+  desc "Staged future formula template"
+  homepage "https://github.com/OwO-Workshop/owo-future"
+  url "__URL__"
+  sha256 "__SHA256__"
+  license "Apache-2.0"
+
+  depends_on arch: :arm64
+  depends_on :macos
+  depends_on "owo-workshop/owo/owo"
+
+  def install
+    libexec.install "owo-future"
+    (share/"owo/components/future.json").write <<~JSON
+      {
+        "schema_version": 1,
+        "service_id": "future",
+        "display_name": "OwO Future",
+        "binary_path": "#{opt_libexec}/owo-future",
+        "config_file": "future.toml",
+        "config_schema_path": "#{opt_share}/owo/schemas/future.schema.json",
+        "default_policy_tier": "off",
+        "purge_metadata": { "runtime_dir": "future" }
+      }
+    JSON
+    (share/"owo/schemas/future.schema.json").write <<~JSON
+      {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "OwO Future Config",
+        "type": "object"
+      }
+    JSON
+  end
+end
+EOF
+git -C "$TAP_FTMPL_OK" add .
+assert_passes "accepts valid Formula/templates/*.rb.tmpl via bump-formula.sh --dry-run" \
+  env OWO_TAP_AUDIT_TMPDIR="$TEST_WORK" /bin/bash "$AUDIT_SCRIPT" --tap-dir "$TAP_FTMPL_OK"
+
+# Test 29: Rejects Formula/templates/*.rb.tmpl missing share/owo/components
+TAP_FTMPL_NOMANIFEST="${TEST_WORK}/tap-formula-tmpl-no-manifest"
+setup_fixture_tap "$TAP_FTMPL_NOMANIFEST"
+mkdir -p -- "${TAP_FTMPL_NOMANIFEST}/Formula/templates"
+cat > "${TAP_FTMPL_NOMANIFEST}/Formula/templates/owo-future.rb.tmpl" <<'EOF'
+class OwoFuture < Formula
+  desc "Staged future formula template missing manifest"
+  homepage "https://github.com/OwO-Workshop/owo-future"
+  url "__URL__"
+  sha256 "__SHA256__"
+  license "Apache-2.0"
+
+  depends_on arch: :arm64
+  depends_on :macos
+  depends_on "owo-workshop/owo/owo"
+
+  def install
+    libexec.install "owo-future"
+  end
+end
+EOF
+git -C "$TAP_FTMPL_NOMANIFEST" add .
+assert_fails "rejects Formula/templates/*.rb.tmpl missing share/owo/components" \
+  env OWO_TAP_AUDIT_TMPDIR="$TEST_WORK" /bin/bash "$AUDIT_SCRIPT" --tap-dir "$TAP_FTMPL_NOMANIFEST"
+
+# Test 30: Rejects Formula/templates/*.rb.tmpl leaking a binary into bin/
+TAP_FTMPL_BIN="${TEST_WORK}/tap-formula-tmpl-bin"
+setup_fixture_tap "$TAP_FTMPL_BIN"
+mkdir -p -- "${TAP_FTMPL_BIN}/Formula/templates"
+cat > "${TAP_FTMPL_BIN}/Formula/templates/owo-future.rb.tmpl" <<'EOF'
+class OwoFuture < Formula
+  desc "Staged future formula template leaking into bin"
+  homepage "https://github.com/OwO-Workshop/owo-future"
+  url "__URL__"
+  sha256 "__SHA256__"
+  license "Apache-2.0"
+
+  depends_on arch: :arm64
+  depends_on :macos
+  depends_on "owo-workshop/owo/owo"
+
+  def install
+    bin.install "owo-future"
+    (share/"owo/components/future.json").write <<~JSON
+      {
+        "schema_version": 1,
+        "service_id": "future",
+        "display_name": "OwO Future",
+        "binary_path": "#{opt_libexec}/owo-future",
+        "default_policy_tier": "off",
+        "purge_metadata": { "runtime_dir": "future" }
+      }
+    JSON
+    (share/"owo/schemas/future.schema.json").write '{"type":"object"}'
+  end
+end
+EOF
+git -C "$TAP_FTMPL_BIN" add .
+assert_fails "rejects Formula/templates/*.rb.tmpl leaking a binary into bin/" \
+  env OWO_TAP_AUDIT_TMPDIR="$TEST_WORK" /bin/bash "$AUDIT_SCRIPT" --tap-dir "$TAP_FTMPL_BIN"
 
 printf 'Summary: %d passed, %d failed\n' "$PASS_COUNT" "$FAIL_COUNT"
 if [ "$FAIL_COUNT" -ne 0 ]; then

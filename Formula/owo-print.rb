@@ -55,6 +55,44 @@ class OwoPrint < Formula
       </dict>
       </plist>
     XML
+
+    if File.exist?("share/owo/components/print.json")
+      (share/"owo/components").install "share/owo/components/print.json"
+    else
+      (share/"owo/components/print.json").write <<~JSON
+        {
+          "schema_version": 1,
+          "service_id": "print",
+          "display_name": "OwO Print",
+          "binary_path": "#{opt_libexec}/owo-printd",
+          "direct_socket": "~/Library/Application Support/owo/print/control.sock",
+          "config_file": "print.toml",
+          "config_schema_path": "#{opt_share}/owo/schemas/print.schema.json",
+          "default_policy_tier": "off",
+          "purge_metadata": {
+            "runtime_dir": "print",
+            "keychain_service": "dev.constdecimalserrno.owo-print"
+          },
+          "cold_start": {
+            "kind": "launchd",
+            "label": "dev.constdecimalserrno.owo-printd"
+          }
+        }
+      JSON
+    end
+
+    if File.exist?("share/owo/schemas/print.schema.json")
+      (share/"owo/schemas").install "share/owo/schemas/print.schema.json"
+    else
+      (share/"owo/schemas/print.schema.json").write <<~JSON
+        {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "$id": "https://owo-workshop.github.io/owo-spec/schemas/v1/print.schema.json",
+          "title": "OwO Print Configuration (print.toml)",
+          "type": "object"
+        }
+      JSON
+    end
   end
 
   def caveats
@@ -86,5 +124,13 @@ class OwoPrint < Formula
     assert_predicate libexec/"owo-printd", :executable?
     assert_match "arm64", shell_output("file #{libexec}/owo-printd")
     assert_path_exists pkgshare/"launchd/dev.constdecimalserrno.owo-printd.plist.tmpl"
+
+    assert_path_exists share/"owo/components/print.json"
+    assert_path_exists share/"owo/schemas/print.schema.json"
+    manifest = JSON.parse((share/"owo/components/print.json").read)
+    assert_equal 1, manifest["schema_version"]
+    assert_equal "print", manifest["service_id"]
+    schema = JSON.parse((share/"owo/schemas/print.schema.json").read)
+    assert_equal "object", schema["type"]
   end
 end
