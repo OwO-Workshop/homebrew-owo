@@ -1,8 +1,8 @@
 class OwoMaker < Formula
   desc "Apple Silicon local-only CAD, ECAD, Blender, and offline DFM daemon"
   homepage "https://github.com/OwO-Workshop/owo-maker"
-  url "https://github.com/OwO-Workshop/owo-maker/releases/download/v0.1.0/owo-maker-0.1.0-aarch64-apple-darwin.tar.gz"
-  sha256 "a162f476fc6cadb24d3f794c41fc96d12dc85ae68d9422ad9127bc3478ebbfe3"
+  url "https://github.com/OwO-Workshop/owo-maker/releases/download/v0.2.0/owo-maker-0.2.0-aarch64-apple-darwin.tar.gz"
+  sha256 "3cb23bc2464f21a8088af4e4d9920e1806037a2de598c1c6d9e1f7aa9371c05c"
   license "Apache-2.0"
 
   depends_on arch: :arm64
