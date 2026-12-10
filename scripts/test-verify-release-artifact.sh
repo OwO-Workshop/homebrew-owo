@@ -368,6 +368,33 @@ case "\$args" in
       net-server-bin)
         printf '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>com.apple.security.network.server</key><true/></dict></plist>\n'
         ;;
+      net-both-bin)
+        printf '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>com.apple.security.network.client</key><true/><key>com.apple.security.network.server</key><true/></dict></plist>\n'
+        ;;
+      p2p-tcc-camera)
+        printf '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>com.apple.security.network.client</key><true/><key>com.apple.security.device.camera</key><true/></dict></plist>\n'
+        ;;
+      p2p-tcc-audio)
+        printf '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>com.apple.security.network.client</key><true/><key>com.apple.security.device.audio-input</key><true/></dict></plist>\n'
+        ;;
+      p2p-tcc-personal)
+        printf '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>com.apple.security.network.client</key><true/><key>com.apple.security.personal-information.location</key><true/></dict></plist>\n'
+        ;;
+      p2p-tcc-apple-events)
+        printf '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>com.apple.security.network.client</key><true/><key>com.apple.security.automation.apple-events</key><true/></dict></plist>\n'
+        ;;
+      p2p-allow-jit)
+        printf '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>com.apple.security.network.client</key><true/><key>com.apple.security.cs.allow-jit</key><true/></dict></plist>\n'
+        ;;
+      p2p-unsigned-mem)
+        printf '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>com.apple.security.network.client</key><true/><key>com.apple.security.cs.allow-unsigned-executable-memory</key><true/></dict></plist>\n'
+        ;;
+      p2p-disable-lib-val)
+        printf '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>com.apple.security.network.client</key><true/><key>com.apple.security.cs.disable-library-validation</key><true/></dict></plist>\n'
+        ;;
+      p2p-get-task-allow)
+        printf '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>com.apple.security.network.client</key><true/><key>com.apple.security.get-task-allow</key><true/></dict></plist>\n'
+        ;;
       *)
         printf '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>com.apple.security.app-sandbox</key><true/></dict></plist>\n'
         ;;
@@ -628,6 +655,60 @@ assert_fails "--verify-formula-archive fails closed when artifact is not a .tar.
 assert_fails "fails closed when both --verify-cask-bundle and --verify-formula-archive are passed" \
   env PATH="${SHIM_VALID}:${PATH}" "$VERIFY_SCRIPT" \
   --repo "owo-control" --artifact "$FORMULA_TAR" --sha256 "$FORMULA_VALID_SHA" --dir "$FORMULA_VALID" --verify-cask-bundle --verify-formula-archive
+
+# Test 22: --verify-formula-archive allows scoped-p2p (network.client + network.server) for owo-room:owo-roomd and lists it in --help
+HELP_OUT="$("$VERIFY_SCRIPT" --help)"
+if grep -q 'owo-roomd \[scoped-p2p\]' <<< "$HELP_OUT"; then
+  pass "--help documents owo-roomd [scoped-p2p] policy exception"
+else
+  fail "--help missing owo-roomd [scoped-p2p] policy exception"
+fi
+
+SHIM_NET_BOTH="${TEST_WORK}/shim-net-both-bin"
+make_signing_shims "$SHIM_NET_BOTH" "net-both-bin"
+
+ROOMD_TAR="owo-room-0.1.0-aarch64-apple-darwin.tar.gz"
+ROOMD_DIR="${TEST_WORK}/formula-roomd"
+ROOMD_SHA="$(build_formula_tarball "$ROOMD_DIR" "$ROOMD_TAR" "owo-roomd")"
+if env PATH="${SHIM_NET_CLIENT}:${PATH}" "$VERIFY_SCRIPT" \
+  --repo "owo-room" --artifact "$ROOMD_TAR" --sha256 "$ROOMD_SHA" --dir "$ROOMD_DIR" --verify-formula-archive >/dev/null 2>&1 \
+  && env PATH="${SHIM_NET_SERVER}:${PATH}" "$VERIFY_SCRIPT" \
+  --repo "owo-room" --artifact "$ROOMD_TAR" --sha256 "$ROOMD_SHA" --dir "$ROOMD_DIR" --verify-formula-archive >/dev/null 2>&1 \
+  && env PATH="${SHIM_NET_BOTH}:${PATH}" "$VERIFY_SCRIPT" \
+  --repo "owo-room" --artifact "$ROOMD_TAR" --sha256 "$ROOMD_SHA" --dir "$ROOMD_DIR" --verify-formula-archive >/dev/null 2>&1; then
+  pass "--verify-formula-archive allows scoped-p2p network.client + network.server on owo-room:owo-roomd"
+else
+  fail "--verify-formula-archive rejected allowed scoped-p2p network entitlements on owo-room:owo-roomd"
+fi
+
+# Test 23: --verify-formula-archive fails closed on TCC and dangerous runtime/sandbox entitlements for owo-room:owo-roomd
+for p2p_bad in \
+  p2p-tcc-camera \
+  p2p-tcc-audio \
+  p2p-tcc-personal \
+  p2p-tcc-apple-events \
+  p2p-allow-jit \
+  p2p-unsigned-mem \
+  p2p-disable-lib-val \
+  p2p-get-task-allow; do
+  SHIM_P2P_BAD="${TEST_WORK}/shim-${p2p_bad}"
+  make_signing_shims "$SHIM_P2P_BAD" "$p2p_bad"
+  assert_fails "--verify-formula-archive rejects ${p2p_bad} on owo-room:owo-roomd" \
+    env PATH="${SHIM_P2P_BAD}:${PATH}" "$VERIFY_SCRIPT" \
+    --repo "owo-room" --artifact "$ROOMD_TAR" --sha256 "$ROOMD_SHA" --dir "$ROOMD_DIR" --verify-formula-archive
+done
+
+# Test 24: --verify-formula-archive rejects cross-repo and cross-binary spoofing of scoped-p2p
+assert_fails "--verify-formula-archive rejects owo-roomd scoped-p2p exception when repo is not owo-room" \
+  env PATH="${SHIM_NET_BOTH}:${PATH}" "$VERIFY_SCRIPT" \
+  --repo "owo-maker" --artifact "$ROOMD_TAR" --sha256 "$ROOMD_SHA" --dir "$ROOMD_DIR" --verify-formula-archive
+
+ROOM_SPOOF_TAR="owo-room-0.1.0-aarch64-apple-darwin.tar.gz"
+ROOM_SPOOF_DIR="${TEST_WORK}/formula-room-spoof"
+ROOM_SPOOF_SHA="$(build_formula_tarball "$ROOM_SPOOF_DIR" "$ROOM_SPOOF_TAR" "owo-room-helper")"
+assert_fails "--verify-formula-archive rejects non-owo-roomd binary in owo-room repo with network entitlements" \
+  env PATH="${SHIM_NET_CLIENT}:${PATH}" "$VERIFY_SCRIPT" \
+  --repo "owo-room" --artifact "$ROOM_SPOOF_TAR" --sha256 "$ROOM_SPOOF_SHA" --dir "$ROOM_SPOOF_DIR" --verify-formula-archive
 
 printf 'Summary: %d passed, %d failed\n' "$PASS_COUNT" "$FAIL_COUNT"
 if [ "$FAIL_COUNT" -ne 0 ]; then

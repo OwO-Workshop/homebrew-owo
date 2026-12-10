@@ -1526,6 +1526,159 @@ assert_passes "real Formula/{owo,owo-maker,owo-print}.rb handle nested & flat ta
     end
   ' "$REPO_ROOT" "$TEST_WORK"
 
+# Test 38: Enforces dev.constdecimalserrno.owo-roomd launchd plist rules and Formula/owo-room.rb exact-once plist ownership
+write_valid_owo_room_formula() {
+  local target_file="$1"
+  cat > "$target_file" <<'EOF'
+class OwoRoom < Formula
+  desc "Apple Silicon local-first direct P2P session daemon"
+  homepage "https://github.com/OwO-Workshop/owo-room"
+  url "https://github.com/OwO-Workshop/owo-room/releases/download/v0.1.0/owo-room-0.1.0-aarch64-apple-darwin.tar.gz"
+  sha256 "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  license "Apache-2.0"
+
+  depends_on arch: :arm64
+  depends_on :macos
+  depends_on "owo"
+
+  def install
+    libexec.install "owo-roomd"
+    (pkgshare/"launchd/dev.constdecimalserrno.owo-roomd.plist.tmpl").write <<~XML
+      <?xml version="1.0" encoding="UTF-8"?>
+      <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
+        "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+      <plist version="1.0">
+      <dict>
+        <key>Label</key>
+        <string>dev.constdecimalserrno.owo-roomd</string>
+        <key>ProgramArguments</key>
+        <array>
+          <string>#{opt_libexec}/owo-roomd</string>
+          <string>--launchd</string>
+          <string>--idle-timeout-secs</string>
+          <string>120</string>
+        </array>
+        <key>Sockets</key>
+        <dict>
+          <key>OwoRoomControlSocket</key>
+          <dict>
+            <key>SockFamily</key>
+            <string>Unix</string>
+            <key>SockType</key>
+            <string>Stream</string>
+            <key>SockPathName</key>
+            <string>__OWO_RUNTIME_DIR__/room/control.sock</string>
+            <key>SockPathMode</key>
+            <integer>384</integer>
+          </dict>
+        </dict>
+        <key>KeepAlive</key>
+        <false/>
+        <key>RunAtLoad</key>
+        <false/>
+        <key>ProcessType</key>
+        <string>Background</string>
+      </dict>
+      </plist>
+    XML
+    (share/"owo/components/room.json").write <<~JSON
+      {
+        "schema_version": 1,
+        "service_id": "room",
+        "display_name": "OwO Room",
+        "binary_path": "#{opt_libexec}/owo-roomd",
+        "direct_socket": "room/control.sock",
+        "config_file": "room.toml",
+        "config_schema_path": "#{opt_share}/owo/schemas/room.schema.json",
+        "default_policy_tier": "allow",
+        "purge_metadata": { "runtime_dir": "room", "keychain_service": "dev.constdecimalserrno.owo-room", "tcc_reset": false },
+        "cold_start": { "kind": "launchd", "label": "dev.constdecimalserrno.owo-roomd" }
+      }
+    JSON
+    (share/"owo/schemas/room.schema.json").write <<~JSON
+      {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": "https://owo-workshop.github.io/owo-spec/schemas/v1/room.schema.json",
+        "title": "OwO Room Config",
+        "type": "object"
+      }
+    JSON
+  end
+
+  def caveats
+    <<~EOS
+      owo-roomd lives in #{opt_libexec}/owo-roomd (never bin/).
+    EOS
+  end
+
+  test do
+    assert_path_exists libexec/"owo-roomd"
+  end
+end
+EOF
+}
+
+TAP_ROOM_OK="${TEST_WORK}/tap-room-ok"
+setup_fixture_tap "$TAP_ROOM_OK"
+write_valid_owo_room_formula "${TAP_ROOM_OK}/Formula/owo-room.rb"
+git -C "$TAP_ROOM_OK" add .
+assert_passes "accepts valid Formula/owo-room.rb with canonical dev.constdecimalserrno.owo-roomd launchd plist" \
+  env OWO_TAP_AUDIT_TMPDIR="$TEST_WORK" /bin/bash "$AUDIT_SCRIPT" --tap-dir "$TAP_ROOM_OK"
+
+TAP_ROOM_KA="${TEST_WORK}/tap-room-keepalive"
+setup_fixture_tap "$TAP_ROOM_KA"
+write_valid_owo_room_formula "${TAP_ROOM_KA}/Formula/owo-room.rb"
+ruby -i -e 's = ARGF.read; puts s.sub(%r{<key>KeepAlive</key>\s*<false/>}, "<key>KeepAlive</key>\n        <true/>")' "${TAP_ROOM_KA}/Formula/owo-room.rb"
+git -C "$TAP_ROOM_KA" add .
+assert_fails "rejects dev.constdecimalserrno.owo-roomd plist with KeepAlive=true" \
+  env OWO_TAP_AUDIT_TMPDIR="$TEST_WORK" /bin/bash "$AUDIT_SCRIPT" --tap-dir "$TAP_ROOM_KA"
+
+TAP_ROOM_RAL="${TEST_WORK}/tap-room-runatload"
+setup_fixture_tap "$TAP_ROOM_RAL"
+write_valid_owo_room_formula "${TAP_ROOM_RAL}/Formula/owo-room.rb"
+ruby -i -e 's = ARGF.read; puts s.sub(%r{<key>RunAtLoad</key>\s*<false/>}, "<key>RunAtLoad</key>\n        <true/>")' "${TAP_ROOM_RAL}/Formula/owo-room.rb"
+git -C "$TAP_ROOM_RAL" add .
+assert_fails "rejects dev.constdecimalserrno.owo-roomd plist with RunAtLoad=true" \
+  env OWO_TAP_AUDIT_TMPDIR="$TEST_WORK" /bin/bash "$AUDIT_SCRIPT" --tap-dir "$TAP_ROOM_RAL"
+
+TAP_ROOM_MODE="${TEST_WORK}/tap-room-sockmode"
+setup_fixture_tap "$TAP_ROOM_MODE"
+write_valid_owo_room_formula "${TAP_ROOM_MODE}/Formula/owo-room.rb"
+ruby -i -e 's = ARGF.read; puts s.sub("<integer>384</integer>", "<integer>600</integer>")' "${TAP_ROOM_MODE}/Formula/owo-room.rb"
+git -C "$TAP_ROOM_MODE" add .
+assert_fails "rejects dev.constdecimalserrno.owo-roomd plist with SockPathMode=600" \
+  env OWO_TAP_AUDIT_TMPDIR="$TEST_WORK" /bin/bash "$AUDIT_SCRIPT" --tap-dir "$TAP_ROOM_MODE"
+
+TAP_ROOM_BIN="${TEST_WORK}/tap-room-bad-prog"
+setup_fixture_tap "$TAP_ROOM_BIN"
+write_valid_owo_room_formula "${TAP_ROOM_BIN}/Formula/owo-room.rb"
+ruby -i -e 's = ARGF.read; puts s.sub(%q(<string>#{opt_libexec}/owo-roomd</string>), %q(<string>#{opt_bin}/owo-roomd</string>))' "${TAP_ROOM_BIN}/Formula/owo-room.rb"
+git -C "$TAP_ROOM_BIN" add .
+assert_fails "rejects dev.constdecimalserrno.owo-roomd plist pointing outside /libexec/" \
+  env OWO_TAP_AUDIT_TMPDIR="$TEST_WORK" /bin/bash "$AUDIT_SCRIPT" --tap-dir "$TAP_ROOM_BIN"
+
+TAP_ROOM_MISSING="${TEST_WORK}/tap-room-missing-plist"
+setup_fixture_tap "$TAP_ROOM_MISSING"
+write_valid_owo_room_formula "${TAP_ROOM_MISSING}/Formula/owo-room.rb"
+ruby -i -e 's = ARGF.read; puts s.sub(%r{\s*\(pkgshare/"launchd/dev\.constdecimalserrno\.owo-roomd\.plist\.tmpl"\)\.write <<~XML.*?XML}m, "")' "${TAP_ROOM_MISSING}/Formula/owo-room.rb"
+git -C "$TAP_ROOM_MISSING" add .
+assert_fails "rejects Formula/owo-room.rb missing dev.constdecimalserrno.owo-roomd launchd plist template" \
+  env OWO_TAP_AUDIT_TMPDIR="$TEST_WORK" /bin/bash "$AUDIT_SCRIPT" --tap-dir "$TAP_ROOM_MISSING"
+
+TAP_ROOM_DUP="${TEST_WORK}/tap-room-dup-plist"
+setup_fixture_tap "$TAP_ROOM_DUP"
+write_valid_owo_room_formula "${TAP_ROOM_DUP}/Formula/owo-room.rb"
+ruby -i -e '
+  s = ARGF.read
+  m = s.match(%r{(\s*\(pkgshare/"launchd/dev\.constdecimalserrno\.owo-roomd\.plist\.tmpl"\)\.write <<~XML.*?XML)}m)
+  raise "plist block not found" unless m
+  dup = m[1].sub("owo-roomd.plist.tmpl", "owo-roomd-dup.plist.tmpl")
+  puts s.sub(m[1], m[1] + dup)
+' "${TAP_ROOM_DUP}/Formula/owo-room.rb"
+git -C "$TAP_ROOM_DUP" add .
+assert_fails "rejects Formula/owo-room.rb with duplicate dev.constdecimalserrno.owo-roomd launchd plist templates" \
+  env OWO_TAP_AUDIT_TMPDIR="$TEST_WORK" /bin/bash "$AUDIT_SCRIPT" --tap-dir "$TAP_ROOM_DUP"
+
 printf 'Summary: %d passed, %d failed\n' "$PASS_COUNT" "$FAIL_COUNT"
 if [ "$FAIL_COUNT" -ne 0 ]; then
   exit 1

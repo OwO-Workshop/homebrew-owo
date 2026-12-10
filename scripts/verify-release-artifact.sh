@@ -47,7 +47,8 @@ Fails closed unless all of the following hold:
      extracted Mach-O binaries are arm64, signed with Developer ID Application
      + Hardened Runtime + secure timestamp (+ --team-id if provided), and pass
      zero-network entitlements lint (with explicit policy exceptions only for
-     owo-fetch [network.client] and owo-printd [LAN peripheral]).
+     owo-fetch [network.client], owo-printd [LAN peripheral], and
+     owo-roomd [scoped-p2p]).
 EOF
 }
 
@@ -228,10 +229,10 @@ verify_developer_id_signature() {
   fi
 }
 
-# Zero-network entitlements lint (policies/security.md:12-15)
+# Zero-network entitlements lint (policies/security.md:12-16)
 verify_zero_network_entitlements() {
   local target="$1"
-  local allow_mode="$2" # none | client-only | lan-peripheral
+  local allow_mode="$2" # none | client-only | lan-peripheral | scoped-p2p
   local label
   label="$(basename -- "$target")"
 
@@ -242,6 +243,11 @@ verify_zero_network_entitlements() {
   case "$allow_mode" in
     lan-peripheral)
       return 0
+      ;;
+    scoped-p2p)
+      if grep -qE 'com\.apple\.security\.(device\.camera|device\.audio-input|personal-information\.|automation\.apple-events|cs\.allow-jit|cs\.allow-unsigned-executable-memory|cs\.disable-library-validation|get-task-allow)' <<< "$entitlements"; then
+        die "forbidden TCC or dangerous runtime entitlement in scoped-p2p binary ${label}"
+      fi
       ;;
     client-only)
       if grep -q 'com\.apple\.security\.network\.server' <<< "$entitlements"; then
@@ -515,13 +521,16 @@ if [ "$VERIFY_FORMULA_ARCHIVE" = "1" ]; then
 
     verify_developer_id_signature "$extracted_file" "binary"
 
-    # Explicit repo-scoped policy exceptions per policies/security.md:12-15
+    # Explicit repo-scoped policy exceptions per policies/security.md:12-16
     case "${REPO}:${BIN_NAME}" in
       owo-control:owo-fetch)
         verify_zero_network_entitlements "$extracted_file" "client-only"
         ;;
       owo-print:owo-printd)
         verify_zero_network_entitlements "$extracted_file" "lan-peripheral"
+        ;;
+      owo-room:owo-roomd)
+        verify_zero_network_entitlements "$extracted_file" "scoped-p2p"
         ;;
       *)
         verify_zero_network_entitlements "$extracted_file" "none"
