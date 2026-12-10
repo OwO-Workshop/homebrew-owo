@@ -245,7 +245,7 @@ verify_zero_network_entitlements() {
       return 0
       ;;
     scoped-p2p)
-      if grep -qE 'com\.apple\.security\.(device\.camera|device\.audio-input|personal-information\.|automation\.apple-events|cs\.allow-jit|cs\.allow-unsigned-executable-memory|cs\.disable-library-validation|get-task-allow)' <<< "$entitlements"; then
+      if grep -qE 'com\.apple\.security\.(device\.|personal-information\.|automation\.|cs\.|temporary-exception\.|get-task-allow)' <<< "$entitlements"; then
         die "forbidden TCC or dangerous runtime entitlement in scoped-p2p binary ${label}"
       fi
       ;;

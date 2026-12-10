@@ -395,6 +395,9 @@ case "\$args" in
       p2p-get-task-allow)
         printf '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>com.apple.security.network.client</key><true/><key>com.apple.security.get-task-allow</key><true/></dict></plist>\n'
         ;;
+      p2p-dyld-env)
+        printf '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>com.apple.security.network.client</key><true/><key>com.apple.security.cs.allow-dyld-environment-variables</key><true/></dict></plist>\n'
+        ;;
       *)
         printf '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>com.apple.security.app-sandbox</key><true/></dict></plist>\n'
         ;;
@@ -690,7 +693,8 @@ for p2p_bad in \
   p2p-allow-jit \
   p2p-unsigned-mem \
   p2p-disable-lib-val \
-  p2p-get-task-allow; do
+  p2p-get-task-allow \
+  p2p-dyld-env; do
   SHIM_P2P_BAD="${TEST_WORK}/shim-${p2p_bad}"
   make_signing_shims "$SHIM_P2P_BAD" "$p2p_bad"
   assert_fails "--verify-formula-archive rejects ${p2p_bad} on owo-room:owo-roomd" \
