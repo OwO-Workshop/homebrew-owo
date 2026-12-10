@@ -1,8 +1,8 @@
 class Owo < Formula
   desc "Apple Silicon CLI, owo ui server, owo mcp, owo-fetch, and owo-hw-broker"
   homepage "https://github.com/OwO-Workshop/owo-control"
-  url "https://github.com/OwO-Workshop/owo-control/releases/download/v0.1.0/owo-0.1.0-aarch64-apple-darwin.tar.gz"
-  sha256 "01a0e32eb68e51197e91a48a72f9474c99492543586e7338657b318b53b7141d"
+  url "https://github.com/OwO-Workshop/owo-control/releases/download/v0.3.0/owo-0.3.0-aarch64-apple-darwin.tar.gz"
+  sha256 "7e8a0b77149c761fcb77d632a04ae4eb7eb2fadc59032060dea061857fe7712d"
   license "Apache-2.0"
 
   depends_on arch: :arm64
