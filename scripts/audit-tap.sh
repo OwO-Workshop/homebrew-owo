@@ -757,6 +757,7 @@ check_launchd_plists() {
         dev.constdecimalserrno.owo-hw-broker
         dev.constdecimalserrno.owo-printd
         dev.constdecimalserrno.owo-maker
+        dev.constdecimalserrno.owo-roomd
       ]
       if daemon_labels.include?(label)
         if data["KeepAlive"] != false
@@ -805,6 +806,13 @@ check_launchd_plists() {
     maker_count="$(grep -cxF "$(printf 'owo-maker.rb\t%s' "dev.constdecimalserrno.owo-maker")" "$seen_labels_file" || true)"
     if [ "$maker_count" -ne 1 ]; then
       fail "Formula/owo-maker.rb: expected exactly 1 launchd plist template for dev.constdecimalserrno.owo-maker (found ${maker_count})"
+    fi
+  fi
+  if [ -f "${TAP_DIR}/Formula/owo-room.rb" ]; then
+    local room_count
+    room_count="$(grep -cxF "$(printf 'owo-room.rb\t%s' "dev.constdecimalserrno.owo-roomd")" "$seen_labels_file" || true)"
+    if [ "$room_count" -ne 1 ]; then
+      fail "Formula/owo-room.rb: expected exactly 1 launchd plist template for dev.constdecimalserrno.owo-roomd (found ${room_count})"
     fi
   fi
 

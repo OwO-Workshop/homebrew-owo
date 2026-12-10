@@ -368,6 +368,13 @@ case "\$args" in
       net-server-bin)
         printf '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>com.apple.security.network.server</key><true/></dict></plist>\n'
         ;;
+      net-both-bin)
+        printf '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>com.apple.security.network.client</key><true/><key>com.apple.security.network.server</key><true/></dict></plist>\n'
+        ;;
+      entitlement:*)
+        extra_key="\${SCENARIO#entitlement:}"
+        printf '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>com.apple.security.network.client</key><true/><key>com.apple.security.network.server</key><true/><key>%s</key><true/></dict></plist>\n' "\$extra_key"
+        ;;
       *)
         printf '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>com.apple.security.app-sandbox</key><true/></dict></plist>\n'
         ;;
@@ -628,6 +635,61 @@ assert_fails "--verify-formula-archive fails closed when artifact is not a .tar.
 assert_fails "fails closed when both --verify-cask-bundle and --verify-formula-archive are passed" \
   env PATH="${SHIM_VALID}:${PATH}" "$VERIFY_SCRIPT" \
   --repo "owo-control" --artifact "$FORMULA_TAR" --sha256 "$FORMULA_VALID_SHA" --dir "$FORMULA_VALID" --verify-cask-bundle --verify-formula-archive
+
+# Test 22: --verify-formula-archive allows scoped-p2p network.client + network.server exclusively on owo-room:owo-roomd
+HELP_OUTPUT="$("$VERIFY_SCRIPT" --help)"
+if grep -q 'owo-roomd \[scoped-p2p\]' <<< "$HELP_OUTPUT"; then
+  pass "--help documents owo-roomd [scoped-p2p] policy exception"
+else
+  fail "--help missing owo-roomd [scoped-p2p] policy exception"
+fi
+
+SHIM_NET_BOTH="${TEST_WORK}/shim-net-both-bin"
+make_signing_shims "$SHIM_NET_BOTH" "net-both-bin"
+
+ROOMD_TAR="owo-room-0.1.0-aarch64-apple-darwin.tar.gz"
+ROOMD_DIR="${TEST_WORK}/formula-roomd"
+ROOMD_SHA="$(build_formula_tarball "$ROOMD_DIR" "$ROOMD_TAR" "owo-roomd")"
+if env PATH="${SHIM_NET_CLIENT}:${PATH}" "$VERIFY_SCRIPT" \
+  --repo "owo-room" --artifact "$ROOMD_TAR" --sha256 "$ROOMD_SHA" --dir "$ROOMD_DIR" --verify-formula-archive >/dev/null 2>&1 \
+  && env PATH="${SHIM_NET_SERVER}:${PATH}" "$VERIFY_SCRIPT" \
+  --repo "owo-room" --artifact "$ROOMD_TAR" --sha256 "$ROOMD_SHA" --dir "$ROOMD_DIR" --verify-formula-archive >/dev/null 2>&1 \
+  && env PATH="${SHIM_NET_BOTH}:${PATH}" "$VERIFY_SCRIPT" \
+  --repo "owo-room" --artifact "$ROOMD_TAR" --sha256 "$ROOMD_SHA" --dir "$ROOMD_DIR" --verify-formula-archive >/dev/null 2>&1; then
+  pass "--verify-formula-archive allows scoped-p2p network.client + network.server on owo-room:owo-roomd"
+else
+  fail "--verify-formula-archive rejected allowed scoped-p2p network entitlements on owo-room:owo-roomd"
+fi
+
+# Test 23: --verify-formula-archive fails closed on TCC and dangerous runtime entitlements for owo-room:owo-roomd
+for bad_ent in \
+  com.apple.security.device.camera \
+  com.apple.security.device.audio-input \
+  com.apple.security.personal-information.addressbook \
+  com.apple.security.personal-information.location \
+  com.apple.security.automation.apple-events \
+  com.apple.security.cs.allow-jit \
+  com.apple.security.cs.allow-unsigned-executable-memory \
+  com.apple.security.cs.disable-library-validation \
+  com.apple.security.get-task-allow; do
+  SHIM_BAD_ENT="${TEST_WORK}/shim-ent-${bad_ent}"
+  make_signing_shims "$SHIM_BAD_ENT" "entitlement:${bad_ent}"
+  assert_fails "--verify-formula-archive rejects ${bad_ent} on owo-room:owo-roomd" \
+    env PATH="${SHIM_BAD_ENT}:${PATH}" "$VERIFY_SCRIPT" \
+    --repo "owo-room" --artifact "$ROOMD_TAR" --sha256 "$ROOMD_SHA" --dir "$ROOMD_DIR" --verify-formula-archive
+done
+
+# Test 24: --verify-formula-archive rejects cross-repo and cross-binary spoofing of scoped-p2p
+assert_fails "--verify-formula-archive rejects cross-repo spoofing (owo-maker:owo-roomd)" \
+  env PATH="${SHIM_NET_BOTH}:${PATH}" "$VERIFY_SCRIPT" \
+  --repo "owo-maker" --artifact "$ROOMD_TAR" --sha256 "$ROOMD_SHA" --dir "$ROOMD_DIR" --verify-formula-archive
+
+ROOM_SPOOF_TAR="owo-room-spoof-0.1.0-aarch64-apple-darwin.tar.gz"
+ROOM_SPOOF_DIR="${TEST_WORK}/formula-room-spoof"
+ROOM_SPOOF_SHA="$(build_formula_tarball "$ROOM_SPOOF_DIR" "$ROOM_SPOOF_TAR" "owo-room-helper")"
+assert_fails "--verify-formula-archive rejects cross-binary spoofing (owo-room:owo-room-helper)" \
+  env PATH="${SHIM_NET_BOTH}:${PATH}" "$VERIFY_SCRIPT" \
+  --repo "owo-room" --artifact "$ROOM_SPOOF_TAR" --sha256 "$ROOM_SPOOF_SHA" --dir "$ROOM_SPOOF_DIR" --verify-formula-archive
 
 printf 'Summary: %d passed, %d failed\n' "$PASS_COUNT" "$FAIL_COUNT"
 if [ "$FAIL_COUNT" -ne 0 ]; then

@@ -1526,6 +1526,190 @@ assert_passes "real Formula/{owo,owo-maker,owo-print}.rb handle nested & flat ta
     end
   ' "$REPO_ROOT" "$TEST_WORK"
 
+# Test 38: dev.constdecimalserrno.owo-roomd launchd plist policy and Formula/owo-room.rb exact-once ownership
+write_fixture_owo_room() {
+  local tap_dir="$1"
+  local keep_alive="${2:-false}"
+  local run_at_load="${3:-false}"
+  local sock_mode="${4:-384}"
+  local prog_path="${5:-#{opt_libexec}/owo-roomd}"
+  local include_plist="${6:-1}" # 0 | 1 | 2
+
+  cat > "${tap_dir}/Formula/owo-room.rb" <<EOF
+class OwoRoom < Formula
+  desc "Apple Silicon user-initiated P2P collaboration daemon"
+  homepage "https://github.com/OwO-Workshop/owo-room"
+  url "https://github.com/OwO-Workshop/owo-room/releases/download/v0.1.0/owo-room-0.1.0-aarch64-apple-darwin.tar.gz"
+  sha256 "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  license "Apache-2.0"
+
+  depends_on arch: :arm64
+  depends_on :macos
+  depends_on "owo"
+
+  def install
+    libexec.install "owo-roomd"
+EOF
+
+  if [ "$include_plist" -ge 1 ]; then
+    cat >> "${tap_dir}/Formula/owo-room.rb" <<EOF
+    (pkgshare/"launchd/dev.constdecimalserrno.owo-roomd.plist.tmpl").write <<~XML
+      <?xml version="1.0" encoding="UTF-8"?>
+      <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
+        "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+      <plist version="1.0">
+      <dict>
+        <key>Label</key>
+        <string>dev.constdecimalserrno.owo-roomd</string>
+        <key>ProgramArguments</key>
+        <array>
+          <string>${prog_path}</string>
+          <string>--launchd</string>
+        </array>
+        <key>Sockets</key>
+        <dict>
+          <key>OwoRoomControlSocket</key>
+          <dict>
+            <key>SockFamily</key>
+            <string>Unix</string>
+            <key>SockType</key>
+            <string>Stream</string>
+            <key>SockPathName</key>
+            <string>__OWO_RUNTIME_DIR__/room/control.sock</string>
+            <key>SockPathMode</key>
+            <integer>${sock_mode}</integer>
+          </dict>
+        </dict>
+        <key>RunAtLoad</key>
+        <${run_at_load}/>
+        <key>KeepAlive</key>
+        <${keep_alive}/>
+      </dict>
+      </plist>
+    XML
+EOF
+  fi
+
+  if [ "$include_plist" -ge 2 ]; then
+    cat >> "${tap_dir}/Formula/owo-room.rb" <<EOF
+    (pkgshare/"launchd/dev.constdecimalserrno.owo-roomd-dup.plist.tmpl").write <<~XML
+      <?xml version="1.0" encoding="UTF-8"?>
+      <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
+        "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+      <plist version="1.0">
+      <dict>
+        <key>Label</key>
+        <string>dev.constdecimalserrno.owo-roomd</string>
+        <key>ProgramArguments</key>
+        <array>
+          <string>${prog_path}</string>
+          <string>--launchd</string>
+        </array>
+        <key>Sockets</key>
+        <dict>
+          <key>OwoRoomControlSocket</key>
+          <dict>
+            <key>SockFamily</key>
+            <string>Unix</string>
+            <key>SockType</key>
+            <string>Stream</string>
+            <key>SockPathName</key>
+            <string>__OWO_RUNTIME_DIR__/room/control.sock</string>
+            <key>SockPathMode</key>
+            <integer>${sock_mode}</integer>
+          </dict>
+        </dict>
+        <key>RunAtLoad</key>
+        <${run_at_load}/>
+        <key>KeepAlive</key>
+        <${keep_alive}/>
+      </dict>
+      </plist>
+    XML
+EOF
+  fi
+
+  cat >> "${tap_dir}/Formula/owo-room.rb" <<'EOF'
+    (share/"owo/components/room.json").write <<~JSON
+      {
+        "schema_version": 1,
+        "service_id": "room",
+        "display_name": "OwO Room",
+        "binary_path": "#{opt_libexec}/owo-roomd",
+        "direct_socket": "~/Library/Application Support/owo/room/control.sock",
+        "config_file": "room.toml",
+        "config_schema_path": "#{opt_share}/owo/schemas/room.schema.json",
+        "default_policy_tier": "prompt-user",
+        "purge_metadata": { "runtime_dir": "room" },
+        "cold_start": { "kind": "launchd", "label": "dev.constdecimalserrno.owo-roomd" }
+      }
+    JSON
+    (share/"owo/schemas/room.schema.json").write <<~JSON
+      {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": "https://owo-workshop.github.io/owo-spec/schemas/v1/room.schema.json",
+        "title": "OwO Room Config",
+        "type": "object"
+      }
+    JSON
+  end
+
+  test do
+    assert_path_exists libexec/"owo-roomd"
+  end
+end
+EOF
+}
+
+TAP_ROOM_OK="${TEST_WORK}/tap-owo-room-ok"
+setup_fixture_tap "$TAP_ROOM_OK"
+write_fixture_owo_room "$TAP_ROOM_OK" "false" "false" "384" '#{opt_libexec}/owo-roomd' "1"
+git -C "$TAP_ROOM_OK" add .
+assert_passes "accepts Formula/owo-room.rb with valid dev.constdecimalserrno.owo-roomd plist" \
+  env OWO_TAP_AUDIT_TMPDIR="$TEST_WORK" /bin/bash "$AUDIT_SCRIPT" --tap-dir "$TAP_ROOM_OK"
+
+TAP_ROOM_KA="${TEST_WORK}/tap-owo-room-keepalive"
+setup_fixture_tap "$TAP_ROOM_KA"
+write_fixture_owo_room "$TAP_ROOM_KA" "true" "false" "384" '#{opt_libexec}/owo-roomd' "1"
+git -C "$TAP_ROOM_KA" add .
+assert_fails "rejects dev.constdecimalserrno.owo-roomd plist with KeepAlive=true" \
+  env OWO_TAP_AUDIT_TMPDIR="$TEST_WORK" /bin/bash "$AUDIT_SCRIPT" --tap-dir "$TAP_ROOM_KA"
+
+TAP_ROOM_RAL="${TEST_WORK}/tap-owo-room-runatload"
+setup_fixture_tap "$TAP_ROOM_RAL"
+write_fixture_owo_room "$TAP_ROOM_RAL" "false" "true" "384" '#{opt_libexec}/owo-roomd' "1"
+git -C "$TAP_ROOM_RAL" add .
+assert_fails "rejects dev.constdecimalserrno.owo-roomd plist with RunAtLoad=true" \
+  env OWO_TAP_AUDIT_TMPDIR="$TEST_WORK" /bin/bash "$AUDIT_SCRIPT" --tap-dir "$TAP_ROOM_RAL"
+
+TAP_ROOM_MODE="${TEST_WORK}/tap-owo-room-sockmode"
+setup_fixture_tap "$TAP_ROOM_MODE"
+write_fixture_owo_room "$TAP_ROOM_MODE" "false" "false" "600" '#{opt_libexec}/owo-roomd' "1"
+git -C "$TAP_ROOM_MODE" add .
+assert_fails "rejects dev.constdecimalserrno.owo-roomd plist with SockPathMode=600" \
+  env OWO_TAP_AUDIT_TMPDIR="$TEST_WORK" /bin/bash "$AUDIT_SCRIPT" --tap-dir "$TAP_ROOM_MODE"
+
+TAP_ROOM_BIN="${TEST_WORK}/tap-owo-room-bin-path"
+setup_fixture_tap "$TAP_ROOM_BIN"
+write_fixture_owo_room "$TAP_ROOM_BIN" "false" "false" "384" '#{opt_bin}/owo-roomd' "1"
+git -C "$TAP_ROOM_BIN" add .
+assert_fails "rejects dev.constdecimalserrno.owo-roomd plist with non-libexec ProgramArguments[0]" \
+  env OWO_TAP_AUDIT_TMPDIR="$TEST_WORK" /bin/bash "$AUDIT_SCRIPT" --tap-dir "$TAP_ROOM_BIN"
+
+TAP_ROOM_MISSING="${TEST_WORK}/tap-owo-room-missing-plist"
+setup_fixture_tap "$TAP_ROOM_MISSING"
+write_fixture_owo_room "$TAP_ROOM_MISSING" "false" "false" "384" '#{opt_libexec}/owo-roomd' "0"
+git -C "$TAP_ROOM_MISSING" add .
+assert_fails "rejects Formula/owo-room.rb missing dev.constdecimalserrno.owo-roomd plist" \
+  env OWO_TAP_AUDIT_TMPDIR="$TEST_WORK" /bin/bash "$AUDIT_SCRIPT" --tap-dir "$TAP_ROOM_MISSING"
+
+TAP_ROOM_DUP="${TEST_WORK}/tap-owo-room-dup-plist"
+setup_fixture_tap "$TAP_ROOM_DUP"
+write_fixture_owo_room "$TAP_ROOM_DUP" "false" "false" "384" '#{opt_libexec}/owo-roomd' "2"
+git -C "$TAP_ROOM_DUP" add .
+assert_fails "rejects Formula/owo-room.rb with duplicate dev.constdecimalserrno.owo-roomd plist" \
+  env OWO_TAP_AUDIT_TMPDIR="$TEST_WORK" /bin/bash "$AUDIT_SCRIPT" --tap-dir "$TAP_ROOM_DUP"
+
 printf 'Summary: %d passed, %d failed\n' "$PASS_COUNT" "$FAIL_COUNT"
 if [ "$FAIL_COUNT" -ne 0 ]; then
   exit 1
