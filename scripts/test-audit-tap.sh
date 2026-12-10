@@ -1419,8 +1419,8 @@ git -C "$TAP_OWO_BAD_NESTED" add .
 assert_fails "rejects Formula/owo.rb installing bin/owod into bin/" \
   env OWO_TAP_AUDIT_TMPDIR="$TEST_WORK" /bin/bash "$AUDIT_SCRIPT" --tap-dir "$TAP_OWO_BAD_NESTED"
 
-# Test 37: Real Formula/{owo,owo-maker,owo-print}.rb support both nested libexec/bin and flat tarballs + canonical launchd keys
-assert_passes "real Formula/{owo,owo-maker,owo-print}.rb handle nested & flat tarball layouts and canonical launchd contracts" \
+# Test 37: Real Formula/{owo,owo-maker,owo-print,owo-room}.rb support both nested libexec/bin and flat tarballs + canonical launchd keys
+assert_passes "real Formula/{owo,owo-maker,owo-print,owo-room}.rb handle nested & flat tarball layouts and canonical launchd contracts" \
   ruby -e '
     require "fileutils"
     require "pathname"
@@ -1455,7 +1455,7 @@ assert_passes "real Formula/{owo,owo-maker,owo-print}.rb handle nested & flat ta
         FileUtils.mkdir_p(@path)
         args.flatten.each do |src|
           raise "missing source #{src}" unless File.exist?(src)
-          FileUtils.cp(src, @path / File.basename(src))
+          FileUtils.cp_r(src, @path / File.basename(src))
         end
       end
     end
@@ -1486,6 +1486,7 @@ assert_passes "real Formula/{owo,owo-maker,owo-print}.rb handle nested & flat ta
     load File.join(repo_root, "Formula/owo.rb")
     load File.join(repo_root, "Formula/owo-maker.rb")
     load File.join(repo_root, "Formula/owo-print.rb")
+    load File.join(repo_root, "Formula/owo-room.rb")
 
     cases = [
       [Owo, "nested", %w[bin/owo libexec/owod libexec/owo-fetch libexec/owo-hw-broker], %w[owo], %w[owo-hw-broker owo-fetch owod]],
@@ -1494,6 +1495,8 @@ assert_passes "real Formula/{owo,owo-maker,owo-print}.rb handle nested & flat ta
       [OwoMaker, "flat", %w[owo-maker], [], %w[owo-maker]],
       [OwoPrint, "nested", %w[libexec/owo-printd], [], %w[owo-printd]],
       [OwoPrint, "flat", %w[owo-printd], [], %w[owo-printd]],
+      [OwoRoom, "nested", %w[libexec/owo-roomd share/owo/ui/room/index.html], [], %w[owo-roomd]],
+      [OwoRoom, "flat", %w[owo-roomd], [], %w[owo-roomd]],
     ]
 
     cases.each do |klass, layout, files, exp_bin, exp_libexec|
@@ -1522,6 +1525,14 @@ assert_passes "real Formula/{owo,owo-maker,owo-print}.rb handle nested & flat ta
         plist = File.read(File.join(out_dir, "pkgshare/launchd/dev.constdecimalserrno.owo-printd.plist.tmpl"))
         raise "OwoPrint plist missing OwoPrintControlSocket" unless plist.include?("<key>OwoPrintControlSocket</key>")
         raise "OwoPrint plist still has OwoPrintSocket" if plist.include?("<key>OwoPrintSocket</key>")
+      elsif klass == OwoRoom
+        plist = File.read(File.join(out_dir, "pkgshare/launchd/dev.constdecimalserrno.owo-roomd.plist.tmpl"))
+        raise "OwoRoom plist missing OwoRoomControlSocket" unless plist.include?("<key>OwoRoomControlSocket</key>")
+        raise "OwoRoom plist still has OwoRoomSocket" if plist.include?("<key>OwoRoomSocket</key>")
+        if layout == "nested"
+          ui_index = File.join(out_dir, "share/owo/ui/room/index.html")
+          raise "OwoRoom nested layout missing share/owo/ui/room/index.html" unless File.exist?(ui_index)
+        end
       end
     end
   ' "$REPO_ROOT" "$TEST_WORK"
