@@ -4,10 +4,10 @@ Official Apple Silicon (`arm64`) Homebrew tap for **The OwO Line** (`OwO-Worksho
 
 Every Formula and Cask in this tap follows the non-negotiable guarantees in [`.owo-spec/CHARTER.md`](.owo-spec/CHARTER.md):
 
-- **One-CLI `$PATH` boundary (`bin/owo` only):** Only `Formula/owo.rb` links `bin/owo` onto `$PATH`. Every product daemon and helper (`owod`, `owo-fetch`, `owo-hw-broker`, `owo-printd`, `owo-maker`, `owo-monitor`, `owo-harness-init`, `owo-statusline`) is staged off `$PATH` in `libexec/` and invoked through `owo <service> <action>`, `owo ui <surface>`, `owo mcp`, `owo daemon`, and `owo update`. Casks never declare top-level `binary` stanzas.
+- **One-CLI `$PATH` boundary (`bin/owo` only):** Only `Formula/owo.rb` links `bin/owo` onto `$PATH`. Every product daemon and helper (`owod`, `owo-fetch`, `owo-hw-broker`, `owo-printd`, `owo-maker`, `owo-roomd`, `owo-monitor`, `owo-harness-init`, `owo-statusline`) is staged off `$PATH` in `libexec/` and invoked through `owo <service> <action>`, `owo ui <surface>`, `owo mcp`, `owo daemon`, and `owo update`. Casks never declare top-level `binary` stanzas.
 - **Mandatory Shared Runtime Core + zero forced sibling installs:** Under the Mandatory Shared Runtime Core Rule, every OwO product Formula (`depends_on "owo-workshop/owo/owo"`) and Cask (`depends_on formula: "owo-workshop/owo/owo"`) depends on the lightweight `owo` runtime core (`Formula/owo.rb`) so `owo ui <surface>`, `owo config`, `owo mcp`, and Micro-Approval Cards always work out of the box, while every other OwO product stays 100% à-la-carte with zero forced sibling installs.
 - **Apple Silicon M-series (`arm64`) only:** Every Formula and Cask explicitly declares `depends_on arch: :arm64` (`aarch64-apple-darwin`). Intel (`x86_64`) and universal fat binaries are out of scope.
-- **Zero-network runtime:** Installed OwO binaries and core `.app` bundles initiate zero telemetry, zero update checks, and zero background network connections (`owo-printd` is strictly LAN-only RFC 1918).
+- **Zero-network runtime:** Installed OwO binaries and core `.app` bundles initiate zero telemetry, zero update checks, and zero background network connections (`owo-printd` is strictly LAN-only RFC 1918; `owo-roomd` binds zero idle ports and uses user-initiated direct P2P with zero cloud relay).
 - **Zero silent mutation & opt-in socket activation:** Installing or upgrading never modifies `~/.claude`, `~/.codex`, `~/.gemini`, `~/.zshrc`, `$OWO_HOME`, or `~/Library/LaunchAgents`. Daemon formulas stage canonical socket-activated `launchd` plist templates under `pkgshare/launchd/*.plist.tmpl` (0% idle CPU/RAM, `KeepAlive=false`, `RunAtLoad=false`, `SockPathMode=384`) activated explicitly via `owo daemon install` — never via Homebrew `service do`, because Homebrew's `service do` DSL does not support `AF_UNIX` `SockPathName` / `SockPathMode=384`.
 - **Clean removal:** Every Cask defines complete `uninstall` and `zap trash:` stanzas (never `sha256 :no_check`).
 
@@ -29,6 +29,7 @@ brew install OwO-Workshop/owo/owo-statusline # Stdlib Python agent status line (
 brew install OwO-Workshop/owo/owo-harness    # Read-only staged rules/skills in `pkgshare` + opt-in `libexec/owo-harness-init`
 brew install OwO-Workshop/owo/owo-print      # LAN-only 3D printer daemon (`libexec/owo-printd`, invoked via `owo print` / `owo ui print` / `owo mcp --service print`)
 brew install OwO-Workshop/owo/owo-maker      # Local-only CAD/ECAD/Blender/DFM daemon (`libexec/owo-maker`, invoked via `owo maker` / `owo ui maker` / `owo mcp --service maker`)
+brew install OwO-Workshop/owo/owo-room       # Zero-cloud direct P2P WebRTC room daemon (`libexec/owo-roomd`, invoked via `owo room` / `owo ui room` / `owo mcp --service room`)
 
 # GUI Apps — Casks activate automatically once signed, notarized arm64 .dmg releases cut
 # brew install --cask OwO-Workshop/owo/owo-mux
@@ -49,7 +50,7 @@ Common unified CLI commands after install:
 ```bash
 owo status                   # Inspect installed OwO components and daemon health
 owo <service> <action>       # Dispatch service commands (e.g. `owo print status`, `owo maker doctor`, `owo monitor`)
-owo ui <surface>             # Open a local WebView surface (`config`, `harness`, `print`, `maker`, `hardware`, `macros`, `mux`, `speak`)
+owo ui <surface>             # Open a local WebView surface (`config`, `harness`, `print`, `maker`, `room`, `hardware`, `macros`, `mux`, `speak`)
 owo mcp --profile dev        # Unified stdio MCP gateway (replaces standalone MCP binaries)
 owo daemon install           # Opt in to socket-activated launchd agents (0% idle CPU/RAM)
 owo update                   # Coordinated update workflow via `owod` / Homebrew
@@ -77,6 +78,7 @@ owo update                   # Coordinated update workflow via `owod` / Homebrew
 | `owo-harness` | Formula | **Live** | [`OwO-Workshop/owo-harness`](https://github.com/OwO-Workshop/owo-harness) | None | Stages harness read-only in `pkgshare/` + opt-in initializer off `$PATH` at `libexec/owo-harness-init` (`0700`, `--dry-run`) |
 | `owo-print` | Formula | **Live** | [`OwO-Workshop/owo-print`](https://github.com/OwO-Workshop/owo-print) | LAN-only (RFC 1918) | Prebuilt `arm64` daemon at `libexec/owo-printd` + `pkgshare/launchd/dev.constdecimalserrno.owo-printd.plist.tmpl` (invoked via `owo print`, `owo ui print`, `owo mcp --service print`) |
 | `owo-maker` | Formula | **Live** | [`OwO-Workshop/owo-maker`](https://github.com/OwO-Workshop/owo-maker) | None | Prebuilt `arm64` local-only CAD/ECAD/Blender/DFM daemon at `libexec/owo-maker` + `pkgshare/launchd/dev.constdecimalserrno.owo-maker.plist.tmpl` (invoked via `owo maker`, `owo ui maker`, `owo mcp --service maker`) |
+| `owo-room` | Formula | **Live** | [`OwO-Workshop/owo-room`](https://github.com/OwO-Workshop/owo-room) | None at idle (user-initiated P2P; zero cloud relay) | Prebuilt `arm64` daemon at `libexec/owo-roomd` + `pkgshare/launchd/dev.constdecimalserrno.owo-roomd.plist.tmpl` + `share/owo/ui/room` (invoked via `owo room`, `owo ui room`, `owo mcp --service room`) |
 | `owo-mux` | Cask | Staged template | [`OwO-Workshop/owo-mux`](https://github.com/OwO-Workshop/owo-mux) | None (PTY children only) | Activates on first Developer-ID-signed, notarized `arm64` `.dmg` (`Casks/templates/owo-mux.rb.tmpl`; no top-level `binary` stanza) |
 | `owo-speak` | Cask | Staged template | [`OwO-Workshop/owo-speak`](https://github.com/OwO-Workshop/owo-speak) | None (sandboxed XPC) | Activates on first signed `arm64` `.dmg`; macOS 15+ (`Casks/templates/owo-speak.rb.tmpl`; no top-level `binary` stanza) |
 | `owo-macros` | Cask | Staged template | [`OwO-Workshop/owo-macros`](https://github.com/OwO-Workshop/owo-macros) | None | Headless `OwO Macros.app` daemon; activates on first signed `arm64` `.dmg` (`Casks/templates/owo-macros.rb.tmpl`; no top-level `binary` stanza) |
@@ -99,12 +101,13 @@ The following legacy formulas/templates were retired under the One-CLI architect
 
 ## Socket-Activated `launchd` Daemons
 
-Daemon formulas (`owo`, `owo-print`, `owo-maker`) stage canonical plist templates under `$(brew --prefix <formula>)/share/<formula>/launchd/*.plist.tmpl`:
+Daemon formulas (`owo`, `owo-print`, `owo-maker`, `owo-room`) stage canonical plist templates under `$(brew --prefix <formula>)/share/<formula>/launchd/*.plist.tmpl`:
 
 - `dev.constdecimalserrno.owod.plist.tmpl` (`owo`)
 - `dev.constdecimalserrno.owo-hw-broker.plist.tmpl` (`owo`)
 - `dev.constdecimalserrno.owo-printd.plist.tmpl` (`owo-print`)
 - `dev.constdecimalserrno.owo-maker.plist.tmpl` (`owo-maker`)
+- `dev.constdecimalserrno.owo-roomd.plist.tmpl` (`owo-room`)
 
 Each template enforces `KeepAlive = false`, `RunAtLoad = false`, `SockPathMode = 384` (decimal `0o600`), and `ProgramArguments[0]` under `opt_libexec/`. Install or remove them explicitly via `owo daemon install` / `owo daemon uninstall` (Homebrew `service do` is intentionally unused because it cannot express `AF_UNIX` `SockPathName` / `SockPathMode=384`).
 
@@ -155,7 +158,7 @@ For `owo-speak`, encrypted transcripts use a device-only macOS Keychain key (`kS
 Maintainer scripts outside this tap that build, stage, or update OwO binaries locally must stay aligned with the One-CLI + `libexec/` + `pkgshare/launchd/` layout:
 
 - **Single `$PATH` binary:** Only `owo` should be installed/linked onto `$PATH` (`$HOME/.local/bin/owo` or `$(brew --prefix)/bin/owo`). Stop linking standalone per-product binaries (`owo-printd`, `owo-maker`, `owo-hw-broker`, `owo-fetch`, `owo-mux`, `owo-speak`) onto `$PATH`.
-- **Stage daemons & helpers in `libexec/`:** Place `owod`, `owo-hw-broker`, `owo-fetch`, `owo-printd`, `owo-maker`, `owo-monitor`, `owo-harness-init`, and `owo-statusline` in `libexec/` (e.g. `$(brew --prefix <formula>)/libexec/<bin>`) rather than `bin/`.
+- **Stage daemons & helpers in `libexec/`:** Place `owod`, `owo-hw-broker`, `owo-fetch`, `owo-printd`, `owo-maker`, `owo-roomd`, `owo-monitor`, `owo-harness-init`, and `owo-statusline` in `libexec/` (e.g. `$(brew --prefix <formula>)/libexec/<bin>`) rather than `bin/`.
 - **Include `owod` in `owo-control` builds:** Build and stage `owod` alongside `owo`, `owo-hw-broker`, and `owo-fetch` in `owo-control`, and resolve `pkgshare/launchd/*.plist.tmpl` templates via `owo daemon install`.
 - **Update orchestrator paths (`owod` / `owo update`):** Discover installed formulas via `$(brew --prefix <formula>)/libexec/` and `$(brew --prefix <formula>)/share/<formula>/launchd/` rather than `bin/` or `brew services`.
 
