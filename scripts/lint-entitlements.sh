@@ -1,0 +1,405 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+usage() {
+  cat <<'EOF'
+Usage: scripts/lint-entitlements.sh [OPTIONS]
+
+Enforces Zone B1 zero-network/restricted macOS entitlements, ADR-0002 zero personal
+or hardcoded prefix path hygiene, Option A owo-core/owo-buddy separation, and
+db-versions.json rollback schema validity.
+
+Options:
+  --artifacts <dir>     Inspect built Mach-O binaries, .app bundles, plists, and manifests under <dir>
+  --plist <file>        Validate a single .entitlements or .plist file against Zone B1 policy
+  --scan-dir <dir>      Scan text files under <dir> for ADR-0002 path leaks (instead of repo-wide check)
+  --db-versions <file>  Validate a specific db-versions.json file
+  -h, --help            Show this help message
+EOF
+}
+
+die() {
+  echo "Error: $1" >&2
+  [ -n "${2:-}" ] && echo "Cause: $2" >&2
+  [ -n "${3:-}" ] && echo "Fix: $3" >&2
+  exit 1
+}
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+ARTIFACTS_DIR=""
+PLIST_FILE=""
+SCAN_DIR=""
+DB_VERSIONS_FILE=""
+MODE="repo"
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --artifacts)
+      [ $# -ge 2 ] || die "--artifacts requires a directory argument" "missing value after --artifacts." "pass --artifacts <dir>."
+      ARTIFACTS_DIR="$2"
+      MODE="targeted"
+      shift 2
+      ;;
+    --plist)
+      [ $# -ge 2 ] || die "--plist requires a file argument" "missing value after --plist." "pass --plist <file>."
+      PLIST_FILE="$2"
+      MODE="targeted"
+      shift 2
+      ;;
+    --scan-dir)
+      [ $# -ge 2 ] || die "--scan-dir requires a directory argument" "missing value after --scan-dir." "pass --scan-dir <dir>."
+      SCAN_DIR="$2"
+      MODE="targeted"
+      shift 2
+      ;;
+    --db-versions)
+      [ $# -ge 2 ] || die "--db-versions requires a file argument" "missing value after --db-versions." "pass --db-versions <file>."
+      DB_VERSIONS_FILE="$2"
+      MODE="targeted"
+      shift 2
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    *)
+      usage >&2
+      die "unknown option '$1'" "unsupported CLI argument." "run with --help for supported options."
+      ;;
+  esac
+done
+
+command -v python3 >/dev/null 2>&1 || die "python3 not found" "python3 is required for plist and schema verification." "install python3 and ensure it is on PATH."
+
+# Validate a plist XML file against Zone B1/B2 forbidden entitlements.
+check_entitlements_xml() {
+  local target_label="$1"
+  local xml_file="$2"
+  local zone="${3:-B1}"
+
+  python3 - "$target_label" "$xml_file" "$zone" <<'PY'
+import plistlib
+import sys
+
+label, source, zone = sys.argv[1], sys.argv[2], sys.argv[3]
+raw = open(source, "rb").read().strip()
+if not raw:
+    sys.exit(0)
+
+# codesign -d --entitlements :- may emit a binary blob prefix before <?xml; slice to XML root.
+xml_start = raw.find(b"<?xml")
+if xml_start > 0:
+    raw = raw[xml_start:]
+elif xml_start < 0:
+    plist_start = raw.find(b"<plist")
+    if plist_start >= 0:
+        raw = raw[plist_start:]
+    else:
+        print(f"Error: unreadable entitlements payload on '{label}'", file=sys.stderr)
+        print("Cause: entitlements output is not valid XML plist data.", file=sys.stderr)
+        print("Fix: re-sign the binary with a valid XML .entitlements plist.", file=sys.stderr)
+        sys.exit(1)
+
+try:
+    entitlements = plistlib.loads(raw)
+except Exception as exc:
+    print(f"Error: malformed entitlements plist on '{label}'", file=sys.stderr)
+    print(f"Cause: XML plist parse failed: {exc}", file=sys.stderr)
+    print("Fix: repair the XML syntax of the entitlements plist.", file=sys.stderr)
+    sys.exit(1)
+
+if not isinstance(entitlements, dict):
+    print(f"Error: invalid entitlements root type on '{label}'", file=sys.stderr)
+    print("Cause: entitlements root must be a plist <dict>.", file=sys.stderr)
+    print("Fix: replace the entitlements file with a top-level <dict>.", file=sys.stderr)
+    sys.exit(1)
+
+# Zone B1 binaries carry zero network entitlements and zero insecure code-signing/debug relaxations.
+# Zone B2 (owo-ssh-bridge) still forbids server/JIT/debug/unrestricted-FS entitlements.
+common_forbidden = {
+    "com.apple.security.network.server",
+    "com.apple.security.cs.allow-jit",
+    "com.apple.security.cs.allow-unsigned-executable-memory",
+    "com.apple.security.cs.disable-executable-page-protection",
+    "com.apple.security.cs.disable-library-validation",
+    "com.apple.security.get-task-allow",
+    "com.apple.security.files.all",
+    "com.apple.security.temporary-exception.files.absolute-path.read-write",
+}
+zone_b1_forbidden = common_forbidden | {
+    "com.apple.security.network.client",
+}
+
+forbidden = zone_b1_forbidden if zone == "B1" else common_forbidden
+
+def is_enabled(val):
+    if isinstance(val, bool):
+        return val
+    if isinstance(val, (list, dict, str)):
+        return len(val) > 0
+    return bool(val)
+
+violations = sorted(k for k, v in entitlements.items() if k in forbidden and is_enabled(v))
+if violations:
+    print(f"Error: forbidden macOS entitlement(s) on Zone {zone} artifact '{label}'", file=sys.stderr)
+    print(f"Cause: detected disallowed entitlement keys: {', '.join(violations)}", file=sys.stderr)
+    print("Fix: remove all network, JIT, debug, and unrestricted-FS entitlements and re-sign.", file=sys.stderr)
+    sys.exit(1)
+PY
+}
+
+# Scan a directory (or git-tracked repo files when target_dir is empty) for ADR-0002 path leaks.
+check_adr0002_paths() {
+  local target_dir="${1:-}"
+
+  python3 - "$ROOT_DIR" "$target_dir" <<'PY'
+import os
+import re
+import subprocess
+import sys
+
+root_dir, target_dir = sys.argv[1], sys.argv[2]
+
+# Build forbidden tokens dynamically so this linter itself stays ADR-0002 clean.
+forbidden_patterns = [
+    ("personal home path", re.compile("/" + "Users/[A-Za-z0-9._-]+")),
+    ("mounted volume path", re.compile("/" + "Volumes/[A-Za-z0-9._-]+")),
+    ("hardcoded Homebrew arm64 prefix", re.compile("/" + "opt/" + "homebrew")),
+    ("hardcoded Homebrew Intel Cellar prefix", re.compile("/" + "usr/local/Cellar")),
+    ("hardcoded Linuxbrew prefix", re.compile("/" + "home/linuxbrew")),
+    ("Tailscale CGNAT IP", re.compile(r"\b100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.[0-9]{1,3}\.[0-9]{1,3}\b")),
+]
+
+files = []
+if target_dir:
+    if not os.path.isdir(target_dir):
+        print(f"Error: scan directory '{target_dir}' does not exist", file=sys.stderr)
+        print("Cause: invalid --scan-dir path.", file=sys.stderr)
+        print("Fix: pass an existing directory path to --scan-dir.", file=sys.stderr)
+        sys.exit(1)
+    for base, _, names in os.walk(target_dir):
+        for name in sorted(names):
+            files.append(os.path.join(base, name))
+else:
+    if os.path.isdir(os.path.join(root_dir, ".git")) or os.path.isfile(os.path.join(root_dir, ".git")):
+        out = subprocess.check_output(["git", "-C", root_dir, "ls-files"], text=True)
+        for rel in out.splitlines():
+            full = os.path.join(root_dir, rel)
+            if os.path.isfile(full):
+                files.append(full)
+    else:
+        for base, dirs, names in os.walk(root_dir):
+            dirs[:] = [d for d in dirs if d != ".git"]
+            for name in sorted(names):
+                files.append(os.path.join(base, name))
+
+skip_exts = {".ttf", ".otf", ".png", ".jpg", ".jpeg", ".icns", ".zip", ".gz", ".tar", ".dmg"}
+hits = []
+for path in files:
+    if os.path.splitext(path)[1].lower() in skip_exts:
+        continue
+    try:
+        data = open(path, "rb").read()
+    except OSError:
+        continue
+    if b"\x00" in data[:4096]:
+        continue
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        continue
+    for lineno, line in enumerate(text.splitlines(), 1):
+        for label, pat in forbidden_patterns:
+            if pat.search(line):
+                rel = os.path.relpath(path, target_dir or root_dir)
+                hits.append(f"{rel}:{lineno}: {label}")
+
+if hits:
+    print("Error: ADR-0002 path hygiene violation detected", file=sys.stderr)
+    print("Cause: forbidden machine/personal/prefix path(s):\n  " + "\n  ".join(hits), file=sys.stderr)
+    print("Fix: replace hardcoded paths with prefix-relative paths or Homebrew prefix/libexec/bin helpers.", file=sys.stderr)
+    sys.exit(1)
+PY
+}
+
+# Validate db-versions.json against owo_cli::lifecycle::read_db_versions_file expectations.
+check_db_versions() {
+  local path="$1"
+  [ -f "$path" ] || die "db-versions file '$path' not found" "missing rollback version manifest." "commit db-versions.json at the repository root or pass --db-versions <path>."
+
+  python3 - "$path" <<'PY'
+import json
+import os
+import re
+import sys
+
+path = sys.argv[1]
+max_bytes = 65536
+size = os.path.getsize(path)
+if size > max_bytes:
+    print(f"Error: '{path}' exceeds owo rollback 64 KiB cap ({size} bytes)", file=sys.stderr)
+    print("Cause: owo-cli rejects db-versions.json files larger than 65536 bytes.", file=sys.stderr)
+    print("Fix: trim non-essential metadata from db-versions.json.", file=sys.stderr)
+    sys.exit(1)
+
+try:
+    data = json.load(open(path, "r", encoding="utf-8"))
+except Exception as exc:
+    print(f"Error: invalid JSON in '{path}'", file=sys.stderr)
+    print(f"Cause: {exc}", file=sys.stderr)
+    print("Fix: fix JSON syntax errors and re-run jq empty.", file=sys.stderr)
+    sys.exit(1)
+
+if not isinstance(data, dict) or not data:
+    print(f"Error: '{path}' must be a non-empty JSON object", file=sys.stderr)
+    print("Cause: owo rollback expects a top-level map of database filename to record.", file=sys.stderr)
+    print("Fix: key entries by database filename (e.g. owo.db, owo-log.db, ptyd.db, authd.db, buddy.db).", file=sys.stderr)
+    sys.exit(1)
+
+safe_re = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
+for db_name, rec in data.items():
+    if db_name in (".", "..") or not safe_re.match(db_name):
+        print(f"Error: unsafe database filename key '{db_name}' in '{path}'", file=sys.stderr)
+        print("Cause: owo rollback rejects path separators and traversal tokens in db-versions.json keys.", file=sys.stderr)
+        print("Fix: use bare database filenames matching [A-Za-z0-9._-]+.", file=sys.stderr)
+        sys.exit(1)
+    if not isinstance(rec, dict):
+        print(f"Error: db-versions entry '{db_name}' must be a JSON object", file=sys.stderr)
+        print("Cause: owo rollback deserializes each value as DbVersionRecord.", file=sys.stderr)
+        print("Fix: provide an object containing user_version, pre_migration_backup, and updated_ts_ms.", file=sys.stderr)
+        sys.exit(1)
+    uv = rec.get("user_version")
+    if type(uv) is not int or uv < 1 or uv > 0xFFFFFFFF:
+        print(f"Error: invalid user_version for '{db_name}' in '{path}'", file=sys.stderr)
+        print(f"Cause: expected u32 >= 1 matching SQLite header [60..64], got {uv!r}.", file=sys.stderr)
+        print("Fix: set user_version to the database PRAGMA user_version integer.", file=sys.stderr)
+        sys.exit(1)
+    bak = rec.get("pre_migration_backup")
+    if bak is not None and (not isinstance(bak, str) or bak in (".", "..") or not safe_re.match(bak)):
+        print(f"Error: invalid pre_migration_backup for '{db_name}' in '{path}'", file=sys.stderr)
+        print(f"Cause: expected null or safe filename, got {bak!r}.", file=sys.stderr)
+        print("Fix: set pre_migration_backup to null or a bare .pre-v<N>.bak filename.", file=sys.stderr)
+        sys.exit(1)
+    ts = rec.get("updated_ts_ms")
+    if ts is not None and (type(ts) is not int or ts < 0):
+        print(f"Error: invalid updated_ts_ms for '{db_name}' in '{path}'", file=sys.stderr)
+        print(f"Cause: expected unsigned integer milliseconds, got {ts!r}.", file=sys.stderr)
+        print("Fix: set updated_ts_ms to a non-negative integer.", file=sys.stderr)
+        sys.exit(1)
+PY
+}
+
+# Verify Option A packaging isolation in Formula/owo-core.rb and Casks/owo-mux.rb.
+check_option_a_separation() {
+  python3 - "$ROOT_DIR" <<'PY'
+import os
+import sys
+
+root = sys.argv[1]
+core_path = os.path.join(root, "Formula", "owo-core.rb")
+mux_path = os.path.join(root, "Casks", "owo-mux.rb")
+
+if os.path.isfile(core_path):
+    core_text = open(core_path, "r", encoding="utf-8").read()
+    for forbidden in ("owo-buddy", "owo-buddyd", "buddy.db", "spec/buddies"):
+        if forbidden in core_text:
+            print(f"Error: Option A violation in Formula/owo-core.rb ('{forbidden}')", file=sys.stderr)
+            print("Cause: owo-core must ship 100% Boring with zero Fun assets or buddy daemon dependencies.", file=sys.stderr)
+            print("Fix: move buddy binaries and packs to Formula/owo-buddy.rb.", file=sys.stderr)
+            sys.exit(1)
+
+if os.path.isfile(mux_path):
+    mux_text = open(mux_path, "r", encoding="utf-8").read()
+    if "owo-buddy" in mux_text:
+        print("Error: Option A violation in Casks/owo-mux.rb ('owo-buddy')", file=sys.stderr)
+        print("Cause: OwO Mux must never require owo-buddy.", file=sys.stderr)
+        print("Fix: remove owo-buddy references from Casks/owo-mux.rb.", file=sys.stderr)
+        sys.exit(1)
+PY
+}
+
+# Inspect built Mach-O binaries, .app bundles, and plists under an artifact staging directory.
+inspect_artifacts_dir() {
+  local dir="$1"
+  [ -d "$dir" ] || die "artifacts directory '$dir' does not exist" "invalid --artifacts path." "pass an existing staged artifacts directory."
+
+  check_adr0002_paths "$dir"
+
+  # 1. Check any standalone .entitlements or .plist files.
+  while IFS= read -r -d '' plist_path; do
+    case "$(basename "$plist_path")" in
+      Info.plist) continue ;;
+    esac
+    check_entitlements_xml "$plist_path" "$plist_path" "B1"
+  done < <(find "$dir" -type f \( -name "*.entitlements" -o -name "*.plist" \) -print0)
+
+  # 2. Inspect Mach-O binaries via codesign (macOS).
+  command -v codesign >/dev/null 2>&1 || die "codesign not found" "cannot inspect Mach-O entitlements without macOS codesign." "run --artifacts inspection on macOS."
+
+  local inspected=0
+  local tmp_ent
+  tmp_ent="$(mktemp)"
+  trap 'rm -f "${tmp_ent:-}"' RETURN
+
+  while IFS= read -r -d '' bin_path; do
+    if ! file -b "$bin_path" 2>/dev/null | grep -q "Mach-O"; then
+      continue
+    fi
+    local name zone rc
+    name="$(basename "$bin_path")"
+    zone="B1"
+    if [ "$name" = "owo-ssh-bridge" ]; then
+      zone="B2"
+    fi
+
+    : > "$tmp_ent"
+    set +e
+    codesign -d --entitlements - --xml "$bin_path" >"$tmp_ent" 2>/dev/null
+    rc=$?
+    set -e
+
+    if [ "$rc" -ne 0 ]; then
+      # Unsigned binaries carry no entitlements; fail closed only if codesign itself errors on a signed binary.
+      if codesign -dv "$bin_path" >/dev/null 2>&1; then
+        die "failed to extract entitlements from signed binary '$bin_path'" "codesign -d --entitlements - --xml exited with status $rc." "verify the binary signature with codesign --verify --strict."
+      fi
+      : > "$tmp_ent"
+    fi
+
+    if [ -s "$tmp_ent" ]; then
+      check_entitlements_xml "$bin_path" "$tmp_ent" "$zone"
+    fi
+    inspected=$((inspected + 1))
+  done < <(find "$dir" -type f -perm -111 -print0)
+
+  echo "Inspected $inspected Mach-O binary/bundle executable(s) under $dir (0 entitlement violations)."
+}
+
+if [ "$MODE" = "targeted" ]; then
+  if [ -n "$PLIST_FILE" ]; then
+    [ -f "$PLIST_FILE" ] || die "plist file '$PLIST_FILE' not found" "invalid --plist path." "pass an existing XML .entitlements or .plist file."
+    check_entitlements_xml "$PLIST_FILE" "$PLIST_FILE" "B1"
+  fi
+  if [ -n "$SCAN_DIR" ]; then
+    check_adr0002_paths "$SCAN_DIR"
+  fi
+  if [ -n "$DB_VERSIONS_FILE" ]; then
+    check_db_versions "$DB_VERSIONS_FILE"
+  fi
+  if [ -n "$ARTIFACTS_DIR" ]; then
+    inspect_artifacts_dir "$ARTIFACTS_DIR"
+  fi
+  exit 0
+fi
+
+# Default repo-wide lint mode.
+check_adr0002_paths ""
+check_option_a_separation
+check_db_versions "$ROOT_DIR/db-versions.json"
+
+while IFS= read -r -d '' repo_plist; do
+  check_entitlements_xml "$repo_plist" "$repo_plist" "B1"
+done < <(find "$ROOT_DIR" -maxdepth 3 -type f -name "*.entitlements" -print0)
+
+echo "lint-entitlements: PASS (ADR-0002 clean, Option A verified, Zone B1 entitlements clean, db-versions.json valid)."

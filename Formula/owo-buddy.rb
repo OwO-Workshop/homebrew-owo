@@ -1,0 +1,37 @@
+# frozen_string_literal: true
+
+# Optional Option A Fun companion daemon and default sprite packs for The OwO Line v2.
+class OwoBuddy < Formula
+  desc "Optional Fun companion daemon and default sprite packs for The OwO Line v2"
+  homepage "https://github.com/OwO-Workshop/owo-core-v2"
+  url "https://github.com/OwO-Workshop/owo-core-v2/releases/download/v2.0.0/owo-buddy-2.0.0-aarch64-apple-darwin.tar.gz"
+  # shortcut: pending v2.0.0 tarball publish, replace with SHA256SUMS.txt digest on first release tag
+  sha256 "d8ee7d3b50fb8b4ce59b530a74b6d15fb6c03b79efc5ac40c673516b9fa57b54"
+  license "Apache-2.0"
+
+  depends_on arch: :arm64
+  depends_on :macos
+  depends_on "owo-workshop/owo-v2/owo-core"
+
+  def install
+    libexec.install "libexec/owo-buddyd"
+    (pkgshare/"components").install "share/owo-buddy/components/owo-buddy.json"
+    (pkgshare/"buddies").install Dir["share/owo-buddy/buddies/*"] if Dir.exist?("share/owo-buddy/buddies")
+  end
+
+  def caveats
+    <<~EOS
+      owo-buddy is an optional Option A Fun plugin and does not modify owo-core binaries.
+      Register its prefix-relative component manifest with 0700/0600 permissions:
+        install -d -m 0700 ~/.owo/global/components
+        install -m 0600 "#{opt_pkgshare}/components/owo-buddy.json" ~/.owo/global/components/owo-buddy.json
+
+      When display.mode is set to "boring", owo-buddyd self-exits to 0 MB RAM.
+    EOS
+  end
+
+  test do
+    assert_predicate libexec/"owo-buddyd", :executable?
+    assert_path_exists pkgshare/"components/owo-buddy.json"
+  end
+end
