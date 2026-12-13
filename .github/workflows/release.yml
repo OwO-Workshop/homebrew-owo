@@ -1,0 +1,357 @@
+name: Release & Tap Verification
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      release_version:
+        description: "Release version (e.g. 2.0.0)"
+        required: true
+        default: "2.0.0"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Tap Audit, Entitlements Lint & Rollback Schema
+    runs-on: macos-15
+    steps:
+      - name: Checkout tap
+        uses: actions/checkout@v4
+
+      - name: Verify Ruby, Bash, JSON & YAML syntax
+        run: |
+          ruby -c Formula/owo-core.rb Formula/owo-buddy.rb Casks/owo-mux.rb Casks/owo-speak.rb Casks/owo-macros.rb
+          bash -n scripts/lint-entitlements.sh scripts/test-tap.sh
+          jq empty db-versions.json
+          python3 -m json.tool db-versions.json >/dev/null
+          ruby -ryaml -e 'YAML.safe_load(File.read(".github/workflows/release.yml"))'
+
+      - name: Run Zone B1 entitlements & ADR-0002 linter
+        run: bash scripts/lint-entitlements.sh
+
+      - name: Run tap verification test suite
+        run: bash scripts/test-tap.sh
+
+      - name: Run brew style and brew audit --strict
+        run: |
+          set -euo pipefail
+          brew style Formula/ Casks/
+          TMP_XDG="$(mktemp -d)"
+          TAP_PARENT="$(brew --repository)/Library/Taps/owo-workshop"
+          TAP_LINK="$TAP_PARENT/homebrew-owo-v2"
+          cleanup() {
+            rm -f "$TAP_LINK"
+            rmdir "$TAP_PARENT" 2>/dev/null || true
+            rm -rf "$TMP_XDG"
+          }
+          trap cleanup EXIT
+          mkdir -p "$TAP_PARENT"
+          ln -s "$PWD" "$TAP_LINK"
+          XDG_CONFIG_HOME="$TMP_XDG" brew trust owo-workshop/owo-v2
+          XDG_CONFIG_HOME="$TMP_XDG" brew audit --strict --tap=owo-workshop/owo-v2
+
+  release:
+    name: Build, Sign, Notarize & SLSA Attest (aarch64-apple-darwin)
+    needs: verify
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: macos-15
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.release_version || github.ref_name }}
+    steps:
+      - name: Resolve semantic version
+        id: ver
+        run: |
+          ver="${VERSION#v}"
+          echo "version=$ver" >> "$GITHUB_OUTPUT"
+          echo "tag=v$ver" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout tap
+        uses: actions/checkout@v4
+        with:
+          path: tap
+
+      - name: Checkout OwO Line v2 source repositories
+        run: |
+          set -euo pipefail
+          TAG="${{ steps.ver.outputs.tag }}"
+          clone_repo() {
+            local repo="$1"
+            local dest="$2"
+            if git ls-remote --exit-code --tags "https://github.com/OwO-Workshop/${repo}.git" "refs/tags/${TAG}" >/dev/null 2>&1; then
+              git clone --depth 1 --branch "$TAG" "https://github.com/OwO-Workshop/${repo}.git" "$dest"
+            else
+              git clone --depth 1 "https://github.com/OwO-Workshop/${repo}.git" "$dest"
+            fi
+          }
+          clone_repo owo-core-v2 src/owo-core-v2
+          clone_repo owo-speak-v2 src/owo-speak-v2
+          clone_repo owo-macros-v2 src/owo-macros-v2
+          clone_repo owo-hardware-v2 src/owo-hardware-v2
+
+      - name: Setup Rust toolchain (aarch64-apple-darwin)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
+
+      - name: Install cosign for keyless SLSA .sigstore.json bundles
+        uses: sigstore/cosign-installer@v3
+
+      - name: Build owo-core-v2 release binaries (ADR-0002 remapped paths)
+        working-directory: src/owo-core-v2
+        env:
+          RUSTFLAGS: "--remap-path-prefix=${{ github.workspace }}=/owo-src"
+        run: |
+          cargo build --workspace --release --locked --target aarch64-apple-darwin --bins
+
+      - name: Build owo-speak-v2 and owo-macros-v2 Swift release binaries
+        run: |
+          (cd src/owo-speak-v2 && swift build -c release --arch arm64)
+          (cd src/owo-macros-v2 && swift build -c release --arch arm64)
+
+      - name: Stage split Option A artifacts and relocatable .app bundles
+        run: |
+          set -euo pipefail
+          VER="${{ steps.ver.outputs.version }}"
+          CORE_BIN="src/owo-core-v2/target/aarch64-apple-darwin/release"
+          STAGE="dist/staged"
+          rm -rf dist
+          mkdir -p \
+            "$STAGE/owo-core/bin" \
+            "$STAGE/owo-core/libexec" \
+            "$STAGE/owo-core/share/owo/components" \
+            "$STAGE/owo-core/share/owo/fonts" \
+            "$STAGE/owo-buddy/libexec" \
+            "$STAGE/owo-buddy/share/owo-buddy/components" \
+            "$STAGE/owo-buddy/share/owo-buddy/buddies" \
+            "$STAGE/apps/OwO Mux.app/Contents/MacOS" \
+            "$STAGE/apps/OwO Mux.app/Contents/Resources/fonts" \
+            "$STAGE/apps/OwO Speak.app/Contents/MacOS" \
+            "$STAGE/apps/OwO Speak.app/Contents/Resources" \
+            "$STAGE/apps/OwO Macros.app/Contents/MacOS" \
+            "$STAGE/apps/OwO Macros.app/Contents/Resources"
+
+          # 1. owo-core (100% Boring base — zero Fun assets, zero owo-buddyd)
+          install -m 0755 "$CORE_BIN/owo" "$CORE_BIN/owod" "$STAGE/owo-core/bin/"
+          install -m 0755 \
+            "$CORE_BIN/owo-ptyd" \
+            "$CORE_BIN/owo-authd" \
+            "$CORE_BIN/owo-hw-broker" \
+            "$CORE_BIN/owo-stats" \
+            "$CORE_BIN/owo-ssh-bridge" \
+            "$STAGE/owo-core/libexec/"
+          install -m 0644 src/owo-core-v2/crates/owo-ptyd/owo-component.json "$STAGE/owo-core/share/owo/components/owo-ptyd.json"
+          install -m 0644 src/owo-core-v2/crates/owo-authd/owo-component.json "$STAGE/owo-core/share/owo/components/owo-authd.json"
+          install -m 0644 src/owo-core-v2/crates/owo-hw-broker/owo-component.json "$STAGE/owo-core/share/owo/components/owo-hw-broker.json"
+          install -m 0644 src/owo-core-v2/crates/owo-stats/owo-component.json "$STAGE/owo-core/share/owo/components/owo-stats.json"
+          install -m 0644 src/owo-core-v2/spec/fonts/* "$STAGE/owo-core/share/owo/fonts/"
+          install -m 0644 tap/db-versions.json "$STAGE/owo-core/db-versions.json"
+
+          # 2. owo-buddy (Optional Option A Fun plugin)
+          install -m 0755 "$CORE_BIN/owo-buddyd" "$STAGE/owo-buddy/libexec/"
+          install -m 0644 src/owo-core-v2/crates/owo-buddyd/owo-component.json "$STAGE/owo-buddy/share/owo-buddy/components/owo-buddy.json"
+          cp -R src/owo-core-v2/spec/buddies/. "$STAGE/owo-buddy/share/owo-buddy/buddies/"
+
+          # 3. Relocatable .app bundles with prefix-relative owo-component.json
+          install -m 0755 "$CORE_BIN/owo-mux" "$STAGE/apps/OwO Mux.app/Contents/MacOS/owo-mux"
+          install -m 0644 src/owo-core-v2/spec/fonts/* "$STAGE/apps/OwO Mux.app/Contents/Resources/fonts/"
+          cat > "$STAGE/apps/OwO Mux.app/Contents/Info.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>CFBundleExecutable</key><string>owo-mux</string>
+            <key>CFBundleIdentifier</key><string>dev.owo.mux</string>
+            <key>CFBundleName</key><string>OwO Mux</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>CFBundleShortVersionString</key><string>${VER}</string>
+          </dict></plist>
+          PLIST
+          cat > "$STAGE/apps/OwO Mux.app/Contents/Resources/owo-component.json" <<JSON
+          {
+            "schema_version": 2,
+            "service_id": "mux",
+            "version": "${VER}",
+            "name": "OwO Mux",
+            "transport": "owod",
+            "launch": {
+              "bundle_name": "OwO Mux.app",
+              "executable_rel": "Contents/MacOS/owo-mux",
+              "label": "dev.owo.mux"
+            }
+          }
+          JSON
+
+          install -m 0755 src/owo-speak-v2/.build/arm64-apple-macosx/release/owo-speak "$STAGE/apps/OwO Speak.app/Contents/MacOS/owo-speak"
+          install -m 0755 src/owo-speak-v2/.build/arm64-apple-macosx/release/owo-core-xpc "$STAGE/apps/OwO Speak.app/Contents/MacOS/owo-core-xpc"
+          install -m 0644 src/owo-speak-v2/owo-component.json "$STAGE/apps/OwO Speak.app/Contents/Resources/owo-component.json"
+          cat > "$STAGE/apps/OwO Speak.app/Contents/Info.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>CFBundleExecutable</key><string>owo-speak</string>
+            <key>CFBundleIdentifier</key><string>dev.owo-workshop.owo-speak</string>
+            <key>CFBundleName</key><string>OwO Speak</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>CFBundleShortVersionString</key><string>${VER}</string>
+          </dict></plist>
+          PLIST
+
+          install -m 0755 src/owo-macros-v2/.build/arm64-apple-macosx/release/owo-macrosd "$STAGE/apps/OwO Macros.app/Contents/MacOS/owo-macrosd"
+          install -m 0644 src/owo-macros-v2/owo-component.json "$STAGE/apps/OwO Macros.app/Contents/Resources/owo-component.json"
+          cat > "$STAGE/apps/OwO Macros.app/Contents/Info.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>CFBundleExecutable</key><string>owo-macrosd</string>
+            <key>CFBundleIdentifier</key><string>dev.owo.macrosd</string>
+            <key>CFBundleName</key><string>OwO Macros</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>CFBundleShortVersionString</key><string>${VER}</string>
+          </dict></plist>
+          PLIST
+
+      - name: Import Apple Developer ID signing certificate
+        env:
+          DEVELOPER_ID_CERT_P12_B64: ${{ secrets.APPLE_DEVELOPER_ID_P12_B64 }}
+          DEVELOPER_ID_CERT_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_P12_PASSWORD }}
+          KEYCHAIN_PASSWORD: ${{ secrets.APPLE_KEYCHAIN_PASSWORD }}
+        run: |
+          set -euo pipefail
+          KEYCHAIN_PATH="$RUNNER_TEMP/owo-signing.keychain-db"
+          CERT_PATH="$RUNNER_TEMP/developer-id.p12"
+          echo "$DEVELOPER_ID_CERT_P12_B64" | base64 --decode > "$CERT_PATH"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security import "$CERT_PATH" -P "$DEVELOPER_ID_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security list-keychains -d user -s "$KEYCHAIN_PATH"
+          rm -f "$CERT_PATH"
+
+      - name: Codesign all binaries and .app bundles (Hardened Runtime, zero network entitlements)
+        env:
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_DEVELOPER_ID_IDENTITY }}
+        run: |
+          set -euo pipefail
+          STAGE="dist/staged"
+          for bin in \
+            "$STAGE/owo-core/bin/owo" \
+            "$STAGE/owo-core/bin/owod" \
+            "$STAGE/owo-core/libexec/owo-ptyd" \
+            "$STAGE/owo-core/libexec/owo-authd" \
+            "$STAGE/owo-core/libexec/owo-hw-broker" \
+            "$STAGE/owo-core/libexec/owo-stats" \
+            "$STAGE/owo-core/libexec/owo-ssh-bridge" \
+            "$STAGE/owo-buddy/libexec/owo-buddyd" \
+            "$STAGE/apps/OwO Speak.app/Contents/MacOS/owo-core-xpc"; do
+            codesign --force --options runtime --timestamp --sign "$APPLE_SIGNING_IDENTITY" "$bin"
+            codesign --verify --strict "$bin"
+          done
+
+          for app in "OwO Mux.app" "OwO Speak.app" "OwO Macros.app"; do
+            codesign --force --options runtime --timestamp --sign "$APPLE_SIGNING_IDENTITY" "$STAGE/apps/$app"
+            codesign --verify --deep --strict "$STAGE/apps/$app"
+          done
+
+      - name: Enforce Zone B1 zero-network entitlements & ADR-0002 lint on signed artifacts
+        run: bash tap/scripts/lint-entitlements.sh --artifacts dist/staged
+
+      - name: Package, notarize, and staple release archives
+        env:
+          APPLE_ID: ${{ secrets.APPLE_NOTARY_APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_NOTARY_APP_PASSWORD }}
+        run: |
+          set -euo pipefail
+          VER="${{ steps.ver.outputs.version }}"
+          STAGE="dist/staged"
+          OUT="dist/release"
+          mkdir -p "$OUT"
+
+          tar -C "$STAGE/owo-core" -czf "$OUT/owo-core-${VER}-aarch64-apple-darwin.tar.gz" .
+          tar -C "$STAGE/owo-buddy" -czf "$OUT/owo-buddy-${VER}-aarch64-apple-darwin.tar.gz" .
+
+          notarize_and_staple_app() {
+            local app_name="$1"
+            local zip_name="$2"
+            local tmp_zip="$RUNNER_TEMP/${zip_name}"
+            ditto -c -k --sequesterRsrc --keepParent "$STAGE/apps/${app_name}" "$tmp_zip"
+            xcrun notarytool submit "$tmp_zip" \
+              --apple-id "$APPLE_ID" \
+              --team-id "$APPLE_TEAM_ID" \
+              --password "$APPLE_APP_PASSWORD" \
+              --wait
+            xcrun stapler staple "$STAGE/apps/${app_name}"
+            xcrun stapler validate "$STAGE/apps/${app_name}"
+            ditto -c -k --sequesterRsrc --keepParent "$STAGE/apps/${app_name}" "$OUT/${zip_name}"
+            rm -f "$tmp_zip"
+          }
+
+          notarize_and_staple_app "OwO Mux.app" "OwO-Mux-${VER}-aarch64-apple-darwin.zip"
+          notarize_and_staple_app "OwO Speak.app" "OwO-Speak-${VER}-aarch64-apple-darwin.zip"
+          notarize_and_staple_app "OwO Macros.app" "OwO-Macros-${VER}-aarch64-apple-darwin.zip"
+
+          # Apple Notary accepts .zip/.dmg/.pkg (not .tar.gz); notarize zipped CLI payloads
+          # so Apple records notarization tickets by Mach-O CDHash before publishing tarballs.
+          notarize_tarball_payload() {
+            local stage_subdir="$1"
+            local label="$2"
+            local tmp_zip="$RUNNER_TEMP/${label}-notary.zip"
+            ditto -c -k --sequesterRsrc --keepParent "$STAGE/${stage_subdir}" "$tmp_zip"
+            xcrun notarytool submit "$tmp_zip" \
+              --apple-id "$APPLE_ID" \
+              --team-id "$APPLE_TEAM_ID" \
+              --password "$APPLE_APP_PASSWORD" \
+              --wait
+            rm -f "$tmp_zip"
+          }
+
+          notarize_tarball_payload "owo-core" "owo-core-${VER}"
+          notarize_tarball_payload "owo-buddy" "owo-buddy-${VER}"
+
+          cp tap/db-versions.json "$OUT/db-versions.json"
+          (cd "$OUT" && shasum -a 256 *.tar.gz *.zip db-versions.json > SHA256SUMS.txt)
+
+      - name: Generate keyless SLSA build provenance attestations
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            dist/release/*.tar.gz
+            dist/release/*.zip
+            dist/release/SHA256SUMS.txt
+            dist/release/db-versions.json
+
+      - name: Emit keyless Sigstore .sigstore.json bundles
+        run: |
+          set -euo pipefail
+          for artifact in dist/release/*.tar.gz dist/release/*.zip dist/release/SHA256SUMS.txt dist/release/db-versions.json; do
+            cosign sign-blob --yes --bundle "${artifact}.sigstore.json" "$artifact"
+          done
+
+      - name: Publish signed GitHub Release with SHA256SUMS.txt and .sigstore.json
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="${{ steps.ver.outputs.tag }}"
+          gh release create "$TAG" dist/release/* \
+            --title "The OwO Line v2 (${TAG})" \
+            --notes "Signed, notarized aarch64-apple-darwin release artifacts, db-versions.json, SHA256SUMS.txt, and keyless SLSA .sigstore.json bundles."
+
+      - name: Cleanup ephemeral signing keychain
+        if: always()
+        run: |
+          KEYCHAIN_PATH="$RUNNER_TEMP/owo-signing.keychain-db"
+          [ -f "$KEYCHAIN_PATH" ] && security delete-keychain "$KEYCHAIN_PATH" || true
