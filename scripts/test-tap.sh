@@ -47,6 +47,8 @@ REQUIRED_FILES=(
   "Casks/owo-macros.rb"
   "db-versions.json"
   "scripts/lint-entitlements.sh"
+  "scripts/cutover-verify.sh"
+  "docs/cutover-checklist.md"
   ".github/workflows/release.yml"
 )
 
@@ -67,7 +69,7 @@ expect_ok "ruby -c on Formula/ and Casks/" \
   ruby -c Formula/owo-core.rb Formula/owo-buddy.rb Casks/owo-mux.rb Casks/owo-speak.rb Casks/owo-macros.rb
 
 expect_ok "bash -n on scripts" \
-  bash -n scripts/lint-entitlements.sh scripts/test-tap.sh
+  bash -n scripts/lint-entitlements.sh scripts/cutover-verify.sh scripts/test-tap.sh
 
 expect_ok "jq empty db-versions.json" jq empty db-versions.json
 expect_ok "python3 json.tool db-versions.json" python3 -m json.tool db-versions.json
@@ -286,6 +288,292 @@ expect_fail "release.yml never submits .tar.gz directly to notarytool" \
 printf '{"../escape.db":{"user_version":1,"updated_ts_ms":0}}\n' > "$TMP_DIR/bad-db-versions.json"
 expect_fail "lint-entitlements rejects unsafe db-versions.json key" \
   bash scripts/lint-entitlements.sh --db-versions "$TMP_DIR/bad-db-versions.json"
+
+# Cutover checklist structural contract check.
+if python3 - <<'PY'
+doc = open("docs/cutover-checklist.md", encoding="utf-8").read()
+required_tokens = (
+    "scripts/cutover-verify.sh",
+    "owo daemon install",
+    "owo doctor",
+    "owo rollback",
+    "db-versions.json",
+    ".pre-v<N>.bak",
+    "dev.owo.control-ui.plist",
+    "ui.sock",
+    "owo-core-v2",
+    "owo-speak-v2",
+    "owo-macros-v2",
+    "owo-hardware-v2",
+    "homebrew-owo-v2",
+    "homebrew-owo",
+)
+for token in required_tokens:
+    assert token in doc, f"docs/cutover-checklist.md missing required token '{token}'"
+PY
+then
+  pass "docs/cutover-checklist.md covers cutover, rollback, cleanup, and canonical rename"
+else
+  fail "docs/cutover-checklist.md missing required operational sections"
+fi
+
+# Sandbox tests for scripts/cutover-verify.sh (never touches live daemons or personal paths).
+CUTOVER_SANDBOX="$TMP_DIR/cv"
+mkdir -p "$CUTOVER_SANDBOX/bin"
+
+make_fake_owo() {
+  local dest="$1"
+  cat > "$dest" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+if [ -n "${FAKE_OWO_LOG:-}" ]; then
+  printf '%s\n' "$*" >> "$FAKE_OWO_LOG"
+fi
+case "${1:-}" in
+  daemon)
+    if [ "${2:-}" = "install" ]; then
+      if [ "${3:-}" = "--dry-run" ]; then
+        printf '{"action":"install","dry_run":true,"plist_installed":false,"legacy_removed":false}\n'
+        exit 0
+      fi
+      if [ -n "${FAKE_OWO_INSTALL_FAIL:-}" ]; then
+        echo "Error: daemon install failed" >&2
+        exit 1
+      fi
+      printf '{"action":"install","dry_run":false,"plist_installed":true,"legacy_removed":false}\n'
+      exit 0
+    fi
+    exit 2
+    ;;
+  doctor)
+    if [ "${2:-}" = "--strict" ]; then
+      if [ "${FAKE_OWO_DOCTOR_MODE:-v2_compat}" = "strict_supported" ]; then
+        printf '{"ok":true,"failed_count":0,"checks":[]}\n'
+        exit 0
+      elif [ "${FAKE_OWO_DOCTOR_MODE:-v2_compat}" = "strict_fail" ]; then
+        printf '{"ok":false,"failed_count":1,"checks":[{"ok":false}]}\n'
+        exit 1
+      else
+        printf 'Error: invalid argument\nCause: usage: owo doctor [--fix]\n' >&2
+        exit 1
+      fi
+    fi
+    if [ "${FAKE_OWO_DOCTOR_MODE:-v2_compat}" = "fail" ]; then
+      printf '{"ok":false,"failed_count":1,"checks":[{"ok":false}]}\n'
+      exit 1
+    fi
+    printf '{"ok":true,"failed_count":0,"checks":[]}\n'
+    exit 0
+    ;;
+  rollback)
+    if [ "${FAKE_OWO_ROLLBACK_FAIL:-}" = "1" ]; then
+      echo "Error: rollback failed" >&2
+      exit 1
+    fi
+    shift
+    db_dir=""
+    dry_run=0
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --db-dir) db_dir="$2"; shift 2 ;;
+        --dry-run) dry_run=1; shift ;;
+        *) shift ;;
+      esac
+    done
+    [ "$dry_run" -eq 1 ] || { echo "Error: expected --dry-run" >&2; exit 1; }
+    if [ -n "$db_dir" ]; then
+      python3 - "$db_dir" <<'PY'
+import json, os, struct, sys
+
+db_dir = sys.argv[1]
+versions = json.load(open(os.path.join(db_dir, "db-versions.json"), encoding="utf-8"))
+entries = []
+for db_name, rec in versions.items():
+    db_path = os.path.join(db_dir, db_name)
+    bak_name = rec.get("pre_migration_backup")
+    with open(db_path, "rb") as f:
+        hdr = f.read(100)
+    assert hdr[:16] == b"SQLite format 3\x00", "invalid live SQLite header"
+    live_v = struct.unpack(">I", hdr[60:64])[0]
+    bak_path = os.path.join(db_dir, bak_name)
+    with open(bak_path, "rb") as f:
+        bhdr = f.read(100)
+    assert bhdr[:16] == b"SQLite format 3\x00", "invalid backup SQLite header"
+    bak_v = struct.unpack(">I", bhdr[60:64])[0]
+    assert bak_v < live_v and bak_v <= rec["user_version"]
+    entries.append({
+        "db_path": db_path,
+        "previous_header_version": live_v,
+        "ledger_version": rec["user_version"],
+        "restored_version": bak_v,
+        "backup_path": bak_path,
+        "status": "would_restore",
+    })
+print(json.dumps({"ok": True, "dry_run": True, "databases": entries}))
+PY
+    else
+      printf '{"ok":true,"dry_run":true,"databases":[]}\n'
+    fi
+    exit 0
+    ;;
+  *)
+    echo "Error: unexpected command $*" >&2
+    exit 2
+    ;;
+esac
+SH
+  chmod 0755 "$dest"
+}
+
+make_fake_launchctl() {
+  local dest="$1"
+  cat > "$dest" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+if [ "${1:-}" = "print" ] && [ "${FAKE_LEGACY_LOADED:-0}" = "1" ]; then
+  echo "gui/501/dev.owo.control-ui = { state = running }"
+  exit 0
+fi
+exit 113
+SH
+  chmod 0755 "$dest"
+}
+
+setup_clean_sandbox() {
+  local base="$1"
+  rm -rf "$base"
+  mkdir -p "$base/oh" "$base/la"
+  chmod 0700 "$base/oh" "$base/la"
+  for sub in global global/db global/components global/captures global/run global/releases products buddy; do
+    mkdir -p "$base/oh/$sub"
+    chmod 0700 "$base/oh/$sub"
+  done
+  python3 - "$base/oh" <<'PY'
+import json, os, socket, struct, sys
+
+oh = sys.argv[1]
+hdr = bytearray(100)
+hdr[:16] = b"SQLite format 3\x00"
+struct.pack_into(">I", hdr, 60, 1)
+db_path = os.path.join(oh, "global", "db", "owo.db")
+with open(db_path, "wb") as f:
+    f.write(hdr)
+os.chmod(db_path, 0o600)
+
+ver_path = os.path.join(oh, "global", "db", "db-versions.json")
+with open(ver_path, "w", encoding="utf-8") as f:
+    json.dump({"owo.db": {"user_version": 1, "pre_migration_backup": None, "updated_ts_ms": 0}}, f)
+os.chmod(ver_path, 0o600)
+
+key_path = os.path.join(oh, "products", "authd.key")
+with open(key_path, "w", encoding="utf-8") as f:
+    f.write("synthetic-key-material\n")
+os.chmod(key_path, 0o600)
+
+sock_path = os.path.join(oh, "global", "run", "owod.sock")
+s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+s.bind(sock_path)
+s.close()
+os.chmod(sock_path, 0o600)
+PY
+}
+
+FAKE_OWO="$CUTOVER_SANDBOX/bin/owo"
+FAKE_LAUNCHCTL="$CUTOVER_SANDBOX/bin/launchctl"
+make_fake_owo "$FAKE_OWO"
+make_fake_launchctl "$FAKE_LAUNCHCTL"
+
+SB_CLEAN="$CUTOVER_SANDBOX/s1"
+setup_clean_sandbox "$SB_CLEAN"
+FAKE_OWO_LOG="$SB_CLEAN/owo.log"
+expect_ok "cutover-verify passes clean sandbox in --dry-run mode (v2 doctor compat)" \
+  env FAKE_OWO_LOG="$FAKE_OWO_LOG" bash scripts/cutover-verify.sh \
+    --dry-run \
+    --owo-home "$SB_CLEAN/oh" \
+    --launch-agents-dir "$SB_CLEAN/la" \
+    --owo-bin "$FAKE_OWO" \
+    --launchctl-bin "$FAKE_LAUNCHCTL"
+expect_ok "cutover-verify --dry-run invokes owo daemon install --dry-run" \
+  grep -qx "daemon install --dry-run" "$FAKE_OWO_LOG"
+
+expect_ok "cutover-verify passes live-mode invocation when doctor --strict is supported" \
+  env FAKE_OWO_DOCTOR_MODE=strict_supported bash scripts/cutover-verify.sh \
+    --owo-home "$SB_CLEAN/oh" \
+    --launch-agents-dir "$SB_CLEAN/la" \
+    --owo-bin "$FAKE_OWO" \
+    --launchctl-bin "$FAKE_LAUNCHCTL"
+
+# Negative cutover tests: fail closed on every legacy artifact, permission drift, symlink, doctor, or rollback error.
+SB_LEGACY_PLIST="$CUTOVER_SANDBOX/s2"
+setup_clean_sandbox "$SB_LEGACY_PLIST"
+touch "$SB_LEGACY_PLIST/la/dev.owo.control-ui.plist"
+expect_fail "cutover-verify rejects leftover dev.owo.control-ui.plist" \
+  bash scripts/cutover-verify.sh --dry-run --owo-home "$SB_LEGACY_PLIST/oh" --launch-agents-dir "$SB_LEGACY_PLIST/la" --owo-bin "$FAKE_OWO" --launchctl-bin "$FAKE_LAUNCHCTL"
+
+expect_fail "cutover-verify rejects loaded legacy dev.owo.control-ui LaunchAgent" \
+  env FAKE_LEGACY_LOADED=1 bash scripts/cutover-verify.sh --dry-run --owo-home "$SB_CLEAN/oh" --launch-agents-dir "$SB_CLEAN/la" --owo-bin "$FAKE_OWO" --launchctl-bin "$FAKE_LAUNCHCTL"
+
+SB_UI_SOCK="$CUTOVER_SANDBOX/s3"
+setup_clean_sandbox "$SB_UI_SOCK"
+touch "$SB_UI_SOCK/oh/global/run/ui.sock"
+chmod 0600 "$SB_UI_SOCK/oh/global/run/ui.sock"
+expect_fail "cutover-verify rejects legacy ui.sock" \
+  bash scripts/cutover-verify.sh --dry-run --owo-home "$SB_UI_SOCK/oh" --launch-agents-dir "$SB_UI_SOCK/la" --owo-bin "$FAKE_OWO" --launchctl-bin "$FAKE_LAUNCHCTL"
+
+SB_SIDE_SOCK="$CUTOVER_SANDBOX/s4"
+setup_clean_sandbox "$SB_SIDE_SOCK"
+touch "$SB_SIDE_SOCK/oh/global/run/stale-v1.sock"
+chmod 0600 "$SB_SIDE_SOCK/oh/global/run/stale-v1.sock"
+expect_fail "cutover-verify rejects stale non-owod socket under OWO_HOME" \
+  bash scripts/cutover-verify.sh --dry-run --owo-home "$SB_SIDE_SOCK/oh" --launch-agents-dir "$SB_SIDE_SOCK/la" --owo-bin "$FAKE_OWO" --launchctl-bin "$FAKE_LAUNCHCTL"
+
+SB_BAD_DIR="$CUTOVER_SANDBOX/s5"
+setup_clean_sandbox "$SB_BAD_DIR"
+chmod 0755 "$SB_BAD_DIR/oh/global/db"
+expect_fail "cutover-verify rejects 0755 runtime directory under OWO_HOME" \
+  bash scripts/cutover-verify.sh --dry-run --owo-home "$SB_BAD_DIR/oh" --launch-agents-dir "$SB_BAD_DIR/la" --owo-bin "$FAKE_OWO" --launchctl-bin "$FAKE_LAUNCHCTL"
+
+SB_BAD_DB="$CUTOVER_SANDBOX/s6"
+setup_clean_sandbox "$SB_BAD_DB"
+chmod 0644 "$SB_BAD_DB/oh/global/db/owo.db"
+expect_fail "cutover-verify rejects 0644 SQLite DB under OWO_HOME" \
+  bash scripts/cutover-verify.sh --dry-run --owo-home "$SB_BAD_DB/oh" --launch-agents-dir "$SB_BAD_DB/la" --owo-bin "$FAKE_OWO" --launchctl-bin "$FAKE_LAUNCHCTL"
+
+SB_BAD_KEY="$CUTOVER_SANDBOX/s7"
+setup_clean_sandbox "$SB_BAD_KEY"
+chmod 0644 "$SB_BAD_KEY/oh/products/authd.key"
+expect_fail "cutover-verify rejects 0644 key file under OWO_HOME" \
+  bash scripts/cutover-verify.sh --dry-run --owo-home "$SB_BAD_KEY/oh" --launch-agents-dir "$SB_BAD_KEY/la" --owo-bin "$FAKE_OWO" --launchctl-bin "$FAKE_LAUNCHCTL"
+
+SB_BAD_SOCK="$CUTOVER_SANDBOX/s8"
+setup_clean_sandbox "$SB_BAD_SOCK"
+chmod 0644 "$SB_BAD_SOCK/oh/global/run/owod.sock"
+expect_fail "cutover-verify rejects 0644 owod.sock permissions" \
+  bash scripts/cutover-verify.sh --dry-run --owo-home "$SB_BAD_SOCK/oh" --launch-agents-dir "$SB_BAD_SOCK/la" --owo-bin "$FAKE_OWO" --launchctl-bin "$FAKE_LAUNCHCTL"
+
+SB_FAKE_SOCK="$CUTOVER_SANDBOX/s8b"
+setup_clean_sandbox "$SB_FAKE_SOCK"
+rm -f "$SB_FAKE_SOCK/oh/global/run/owod.sock"
+touch "$SB_FAKE_SOCK/oh/global/run/owod.sock"
+chmod 0600 "$SB_FAKE_SOCK/oh/global/run/owod.sock"
+expect_fail "cutover-verify rejects regular file masquerading as owod.sock" \
+  bash scripts/cutover-verify.sh --dry-run --owo-home "$SB_FAKE_SOCK/oh" --launch-agents-dir "$SB_FAKE_SOCK/la" --owo-bin "$FAKE_OWO" --launchctl-bin "$FAKE_LAUNCHCTL"
+
+SB_SYMLINK="$CUTOVER_SANDBOX/s9"
+setup_clean_sandbox "$SB_SYMLINK"
+rm -f "$SB_SYMLINK/oh/global/db/owo.db"
+ln -s /dev/null "$SB_SYMLINK/oh/global/db/owo.db"
+expect_fail "cutover-verify rejects symlinked SQLite DB" \
+  bash scripts/cutover-verify.sh --dry-run --owo-home "$SB_SYMLINK/oh" --launch-agents-dir "$SB_SYMLINK/la" --owo-bin "$FAKE_OWO" --launchctl-bin "$FAKE_LAUNCHCTL"
+
+expect_fail "cutover-verify fails closed when owo doctor fails" \
+  env FAKE_OWO_DOCTOR_MODE=fail bash scripts/cutover-verify.sh --dry-run --owo-home "$SB_CLEAN/oh" --launch-agents-dir "$SB_CLEAN/la" --owo-bin "$FAKE_OWO" --launchctl-bin "$FAKE_LAUNCHCTL"
+
+expect_fail "cutover-verify fails closed when owo doctor --strict fails" \
+  env FAKE_OWO_DOCTOR_MODE=strict_fail bash scripts/cutover-verify.sh --dry-run --owo-home "$SB_CLEAN/oh" --launch-agents-dir "$SB_CLEAN/la" --owo-bin "$FAKE_OWO" --launchctl-bin "$FAKE_LAUNCHCTL"
+
+expect_fail "cutover-verify fails closed when owo rollback --dry-run fails" \
+  env FAKE_OWO_ROLLBACK_FAIL=1 bash scripts/cutover-verify.sh --dry-run --owo-home "$SB_CLEAN/oh" --launch-agents-dir "$SB_CLEAN/la" --owo-bin "$FAKE_OWO" --launchctl-bin "$FAKE_LAUNCHCTL"
 
 if command -v brew >/dev/null 2>&1; then
   expect_ok "brew style Formula/ Casks/" brew style Formula/ Casks/
