@@ -5,7 +5,8 @@ cask "owo-macros" do
   # shortcut: pending v2.0.0 zip publish, replace with SHA256SUMS.txt digest on first release tag
   sha256 "e00b6bcbe8c26c601bcadfff3838cd217e922cbef29bbb145601bf2fc4bbb680"
 
-  url "https://github.com/OwO-Workshop/owo-macros-v2/releases/download/v#{version}/OwO-Macros-#{version}-aarch64-apple-darwin.zip"
+  url "https://github.com/OwO-Workshop/homebrew-owo-v2/releases/download/v#{version}/OwO-Macros-#{version}-aarch64-apple-darwin.zip",
+      verified: "github.com/OwO-Workshop/homebrew-owo-v2/"
   name "OwO Macros"
   desc "Global hotkey and hardware input macro router for The OwO Line"
   homepage "https://github.com/OwO-Workshop/owo-macros-v2"

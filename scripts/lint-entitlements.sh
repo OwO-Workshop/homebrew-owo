@@ -27,6 +27,12 @@ die() {
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
+TMP_ENT=""
+cleanup_tmp() {
+  [ -n "${TMP_ENT:-}" ] && rm -f "$TMP_ENT" || true
+}
+trap cleanup_tmp EXIT
+
 ARTIFACTS_DIR=""
 PLIST_FILE=""
 SCAN_DIR=""
@@ -183,7 +189,10 @@ if target_dir:
             files.append(os.path.join(base, name))
 else:
     if os.path.isdir(os.path.join(root_dir, ".git")) or os.path.isfile(os.path.join(root_dir, ".git")):
-        out = subprocess.check_output(["git", "-C", root_dir, "ls-files"], text=True)
+        out = subprocess.check_output(
+            ["git", "-C", root_dir, "ls-files", "--cached", "--others", "--exclude-standard"],
+            text=True,
+        )
         for rel in out.splitlines():
             full = os.path.join(root_dir, rel)
             if os.path.isfile(full):
@@ -334,13 +343,36 @@ inspect_artifacts_dir() {
     check_entitlements_xml "$plist_path" "$plist_path" "B1"
   done < <(find "$dir" -type f \( -name "*.entitlements" -o -name "*.plist" \) -print0)
 
+  # 1b. Enforce zero legacy direct_socket_path/unix_path in staged owo-component.json manifests.
+  python3 - "$dir" <<'PY'
+import json
+import os
+import sys
+
+for base, _, names in os.walk(sys.argv[1]):
+    for name in sorted(names):
+        if name != "owo-component.json" and not name.endswith(".json"):
+            continue
+        path = os.path.join(base, name)
+        try:
+            doc = json.load(open(path, "r", encoding="utf-8"))
+        except Exception:
+            continue
+        if not isinstance(doc, dict) or "service_id" not in doc:
+            continue
+        for banned in ("direct_socket_path", "unix_path"):
+            if banned in doc:
+                print(f"Error: legacy socket field '{banned}' in '{path}'", file=sys.stderr)
+                print("Cause: CHARTER.md §10.2 forbids side sockets; all services route over owod.sock.", file=sys.stderr)
+                print(f"Fix: remove '{banned}' from '{path}'.", file=sys.stderr)
+                sys.exit(1)
+PY
+
   # 2. Inspect Mach-O binaries via codesign (macOS).
   command -v codesign >/dev/null 2>&1 || die "codesign not found" "cannot inspect Mach-O entitlements without macOS codesign." "run --artifacts inspection on macOS."
 
   local inspected=0
-  local tmp_ent
-  tmp_ent="$(mktemp)"
-  trap 'rm -f "${tmp_ent:-}"' RETURN
+  TMP_ENT="$(mktemp)"
 
   while IFS= read -r -d '' bin_path; do
     if ! file -b "$bin_path" 2>/dev/null | grep -q "Mach-O"; then
@@ -353,9 +385,9 @@ inspect_artifacts_dir() {
       zone="B2"
     fi
 
-    : > "$tmp_ent"
+    : > "$TMP_ENT"
     set +e
-    codesign -d --entitlements - --xml "$bin_path" >"$tmp_ent" 2>/dev/null
+    codesign -d --entitlements - --xml "$bin_path" >"$TMP_ENT" 2>/dev/null
     rc=$?
     set -e
 
@@ -364,11 +396,11 @@ inspect_artifacts_dir() {
       if codesign -dv "$bin_path" >/dev/null 2>&1; then
         die "failed to extract entitlements from signed binary '$bin_path'" "codesign -d --entitlements - --xml exited with status $rc." "verify the binary signature with codesign --verify --strict."
       fi
-      : > "$tmp_ent"
+      : > "$TMP_ENT"
     fi
 
-    if [ -s "$tmp_ent" ]; then
-      check_entitlements_xml "$bin_path" "$tmp_ent" "$zone"
+    if [ -s "$TMP_ENT" ]; then
+      check_entitlements_xml "$bin_path" "$TMP_ENT" "$zone"
     fi
     inspected=$((inspected + 1))
   done < <(find "$dir" -type f -perm -111 -print0)

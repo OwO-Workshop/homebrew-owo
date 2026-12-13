@@ -272,6 +272,16 @@ printf 'bin = "/%s/%s/bin/owo"\n' "opt" "homebrew" > "$TMP_DIR/bad-prefix/leaked
 expect_fail "lint-entitlements rejects hardcoded package-manager prefix (ADR-0002)" \
   bash scripts/lint-entitlements.sh --scan-dir "$TMP_DIR/bad-prefix"
 
+# Negative legacy side-socket manifest test (CHARTER.md §10.2).
+mkdir -p "$TMP_DIR/bad-manifest"
+printf '{"schema_version":2,"service_id":"demo","direct_socket_path":"/tmp/side.sock"}\n' > "$TMP_DIR/bad-manifest/owo-component.json"
+expect_fail "lint-entitlements rejects legacy direct_socket_path in owo-component.json" \
+  bash scripts/lint-entitlements.sh --artifacts "$TMP_DIR/bad-manifest"
+
+# Regression guard: Apple notarytool only accepts .zip/.dmg/.pkg (never .tar.gz).
+expect_fail "release.yml never submits .tar.gz directly to notarytool" \
+  grep -Eq 'notarytool submit[^|]*\.tar\.gz' .github/workflows/release.yml
+
 # Negative db-versions.json test.
 printf '{"../escape.db":{"user_version":1,"updated_ts_ms":0}}\n' > "$TMP_DIR/bad-db-versions.json"
 expect_fail "lint-entitlements rejects unsafe db-versions.json key" \

@@ -4,7 +4,7 @@
 class OwoBuddy < Formula
   desc "Optional Fun companion daemon and default sprite packs for The OwO Line v2"
   homepage "https://github.com/OwO-Workshop/owo-core-v2"
-  url "https://github.com/OwO-Workshop/owo-core-v2/releases/download/v2.0.0/owo-buddy-2.0.0-aarch64-apple-darwin.tar.gz"
+  url "https://github.com/OwO-Workshop/homebrew-owo-v2/releases/download/v2.0.0/owo-buddy-2.0.0-aarch64-apple-darwin.tar.gz"
   # shortcut: pending v2.0.0 tarball publish, replace with SHA256SUMS.txt digest on first release tag
   sha256 "d8ee7d3b50fb8b4ce59b530a74b6d15fb6c03b79efc5ac40c673516b9fa57b54"
   license "Apache-2.0"

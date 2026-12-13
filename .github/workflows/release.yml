@@ -85,10 +85,21 @@ jobs:
 
       - name: Checkout OwO Line v2 source repositories
         run: |
-          git clone --depth 1 https://github.com/OwO-Workshop/owo-core-v2.git src/owo-core-v2
-          git clone --depth 1 https://github.com/OwO-Workshop/owo-speak-v2.git src/owo-speak-v2
-          git clone --depth 1 https://github.com/OwO-Workshop/owo-macros-v2.git src/owo-macros-v2
-          git clone --depth 1 https://github.com/OwO-Workshop/owo-hardware-v2.git src/owo-hardware-v2
+          set -euo pipefail
+          TAG="${{ steps.ver.outputs.tag }}"
+          clone_repo() {
+            local repo="$1"
+            local dest="$2"
+            if git ls-remote --exit-code --tags "https://github.com/OwO-Workshop/${repo}.git" "refs/tags/${TAG}" >/dev/null 2>&1; then
+              git clone --depth 1 --branch "$TAG" "https://github.com/OwO-Workshop/${repo}.git" "$dest"
+            else
+              git clone --depth 1 "https://github.com/OwO-Workshop/${repo}.git" "$dest"
+            fi
+          }
+          clone_repo owo-core-v2 src/owo-core-v2
+          clone_repo owo-speak-v2 src/owo-speak-v2
+          clone_repo owo-macros-v2 src/owo-macros-v2
+          clone_repo owo-hardware-v2 src/owo-hardware-v2
 
       - name: Setup Rust toolchain (aarch64-apple-darwin)
         uses: dtolnay/rust-toolchain@stable
@@ -292,16 +303,23 @@ jobs:
           notarize_and_staple_app "OwO Speak.app" "OwO-Speak-${VER}-aarch64-apple-darwin.zip"
           notarize_and_staple_app "OwO Macros.app" "OwO-Macros-${VER}-aarch64-apple-darwin.zip"
 
-          xcrun notarytool submit "$OUT/owo-core-${VER}-aarch64-apple-darwin.tar.gz" \
-            --apple-id "$APPLE_ID" \
-            --team-id "$APPLE_TEAM_ID" \
-            --password "$APPLE_APP_PASSWORD" \
-            --wait
-          xcrun notarytool submit "$OUT/owo-buddy-${VER}-aarch64-apple-darwin.tar.gz" \
-            --apple-id "$APPLE_ID" \
-            --team-id "$APPLE_TEAM_ID" \
-            --password "$APPLE_APP_PASSWORD" \
-            --wait
+          # Apple Notary accepts .zip/.dmg/.pkg (not .tar.gz); notarize zipped CLI payloads
+          # so Apple records notarization tickets by Mach-O CDHash before publishing tarballs.
+          notarize_tarball_payload() {
+            local stage_subdir="$1"
+            local label="$2"
+            local tmp_zip="$RUNNER_TEMP/${label}-notary.zip"
+            ditto -c -k --sequesterRsrc --keepParent "$STAGE/${stage_subdir}" "$tmp_zip"
+            xcrun notarytool submit "$tmp_zip" \
+              --apple-id "$APPLE_ID" \
+              --team-id "$APPLE_TEAM_ID" \
+              --password "$APPLE_APP_PASSWORD" \
+              --wait
+            rm -f "$tmp_zip"
+          }
+
+          notarize_tarball_payload "owo-core" "owo-core-${VER}"
+          notarize_tarball_payload "owo-buddy" "owo-buddy-${VER}"
 
           cp tap/db-versions.json "$OUT/db-versions.json"
           (cd "$OUT" && shasum -a 256 *.tar.gz *.zip db-versions.json > SHA256SUMS.txt)
