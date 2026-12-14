@@ -217,7 +217,7 @@ Update every `-v2` reference in a single PR on `OwO-Workshop/homebrew-owo` (and 
    - `Casks/owo-speak.rb`: update `url`, `verified:`, and `homepage` (`owo-speak-v2` -> `owo-speak`, `homebrew-owo-v2` -> `homebrew-owo`).
    - `Casks/owo-macros.rb`: update `url`, `verified:`, and `homepage` (`owo-macros-v2` -> `owo-macros`, `homebrew-owo-v2` -> `homebrew-owo`).
 3. **Tap CI, docs & tests:**
-   - `.github/workflows/release.yml`: update `TAP_LINK` (`homebrew-owo`), `brew trust owo-workshop/owo`, `brew audit --strict --tap=owo-workshop/owo`, and `clone_repo` slugs/staging directories (`owo-core`, `owo-speak`, `owo-macros`, `owo-hardware`).
+   - `.github/workflows/release.yml`: update `TAP_LINK` (`homebrew-owo`), `brew trust owo-workshop/owo`, `brew audit --strict --tap=owo-workshop/owo`, and `clone_repo` slugs/staging directories (`owo-core`, `owo-speak`, `owo-macros`).
    - `AGENTS.md`, `README.md`, `scripts/test-tap.sh`: update tap title/banners from `homebrew-owo-v2` to `homebrew-owo`.
 4. **Component manifests & release metadata:**
    - Confirm every `owo-component.json` uses prefix-relative paths (`ADR-0002`) with zero `-v2` repo URLs, and confirm `db-versions.json` remains unchanged and valid.
