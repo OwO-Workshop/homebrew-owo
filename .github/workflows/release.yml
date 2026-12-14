@@ -47,7 +47,7 @@ jobs:
           brew style Formula/ Casks/
           TMP_XDG="$(mktemp -d)"
           TAP_PARENT="$(brew --repository)/Library/Taps/owo-workshop"
-          TAP_LINK="$TAP_PARENT/homebrew-owo-v2"
+          TAP_LINK="$TAP_PARENT/homebrew-owo"
           cleanup() {
             rm -f "$TAP_LINK"
             rmdir "$TAP_PARENT" 2>/dev/null || true
@@ -56,8 +56,8 @@ jobs:
           trap cleanup EXIT
           mkdir -p "$TAP_PARENT"
           ln -s "$PWD" "$TAP_LINK"
-          XDG_CONFIG_HOME="$TMP_XDG" brew trust owo-workshop/owo-v2
-          XDG_CONFIG_HOME="$TMP_XDG" brew audit --strict --tap=owo-workshop/owo-v2
+          XDG_CONFIG_HOME="$TMP_XDG" brew trust owo-workshop/owo
+          XDG_CONFIG_HOME="$TMP_XDG" brew audit --strict --tap=owo-workshop/owo
 
   release:
     name: Build, Sign, Notarize & SLSA Attest (aarch64-apple-darwin)
@@ -96,9 +96,9 @@ jobs:
               git clone --depth 1 "https://github.com/OwO-Workshop/${repo}.git" "$dest"
             fi
           }
-          clone_repo owo-core-v2 src/owo-core-v2
-          clone_repo owo-speak-v2 src/owo-speak-v2
-          clone_repo owo-macros-v2 src/owo-macros-v2
+          clone_repo owo-core src/owo-core
+          clone_repo owo-speak src/owo-speak
+          clone_repo owo-macros src/owo-macros
 
       - name: Setup Rust toolchain (aarch64-apple-darwin)
         uses: dtolnay/rust-toolchain@stable
@@ -108,8 +108,8 @@ jobs:
       - name: Install cosign for keyless SLSA .sigstore.json bundles
         uses: sigstore/cosign-installer@v3
 
-      - name: Build owo-core-v2 release binaries (ADR-0002 remapped paths)
-        working-directory: src/owo-core-v2
+      - name: Build owo-core release binaries (ADR-0002 remapped paths)
+        working-directory: src/owo-core
         env:
           RUSTFLAGS: "--remap-path-prefix=${{ github.workspace }}=/owo-src"
           OWO_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
@@ -118,11 +118,11 @@ jobs:
           [ -n "${OWO_TEAM_ID:-}" ] || { echo "Error: APPLE_TEAM_ID secret is required for release builds" >&2; exit 1; }
           cargo build --workspace --release --locked --target aarch64-apple-darwin --bins
 
-      - name: Build owo-speak-v2 and owo-macros-v2 Swift release binaries
+      - name: Build owo-speak and owo-macros Swift release binaries
         run: |
           set -euo pipefail
-          (cd src/owo-speak-v2 && swift build -c release --arch arm64)
-          (cd src/owo-macros-v2 && swift build -c release --arch arm64)
+          (cd src/owo-speak && swift build -c release --arch arm64)
+          (cd src/owo-macros && swift build -c release --arch arm64)
 
       - name: Import Apple Developer ID signing certificate
         env:
@@ -164,7 +164,7 @@ jobs:
         run: |
           set -euo pipefail
           VER="${{ steps.ver.outputs.version }}"
-          CORE_BIN="src/owo-core-v2/target/aarch64-apple-darwin/release"
+          CORE_BIN="src/owo-core/target/aarch64-apple-darwin/release"
           STAGE="dist/staged"
           rm -rf dist
           mkdir -p \
@@ -186,26 +186,26 @@ jobs:
             "$CORE_BIN/owo-stats" \
             "$CORE_BIN/owo-ssh-bridge" \
             "$STAGE/owo-core/libexec/"
-          install -m 0644 src/owo-core-v2/crates/owo-ptyd/owo-component.json "$STAGE/owo-core/share/owo/components/owo-ptyd.json"
-          install -m 0644 src/owo-core-v2/crates/owo-authd/owo-component.json "$STAGE/owo-core/share/owo/components/owo-authd.json"
-          install -m 0644 src/owo-core-v2/crates/owo-hw-broker/owo-component.json "$STAGE/owo-core/share/owo/components/owo-hw-broker.json"
-          install -m 0644 src/owo-core-v2/crates/owo-stats/owo-component.json "$STAGE/owo-core/share/owo/components/owo-stats.json"
-          install -m 0644 src/owo-core-v2/spec/fonts/* "$STAGE/owo-core/share/owo/fonts/"
+          install -m 0644 src/owo-core/crates/owo-ptyd/owo-component.json "$STAGE/owo-core/share/owo/components/owo-ptyd.json"
+          install -m 0644 src/owo-core/crates/owo-authd/owo-component.json "$STAGE/owo-core/share/owo/components/owo-authd.json"
+          install -m 0644 src/owo-core/crates/owo-hw-broker/owo-component.json "$STAGE/owo-core/share/owo/components/owo-hw-broker.json"
+          install -m 0644 src/owo-core/crates/owo-stats/owo-component.json "$STAGE/owo-core/share/owo/components/owo-stats.json"
+          install -m 0644 src/owo-core/spec/fonts/* "$STAGE/owo-core/share/owo/fonts/"
           install -m 0644 tap/db-versions.json "$STAGE/owo-core/db-versions.json"
 
           # 2. owo-buddy (Optional Option A Fun plugin)
           install -m 0755 "$CORE_BIN/owo-buddyd" "$STAGE/owo-buddy/libexec/"
-          install -m 0644 src/owo-core-v2/crates/owo-buddyd/owo-component.json "$STAGE/owo-buddy/share/owo-buddy/components/owo-buddy.json"
-          cp -R src/owo-core-v2/spec/buddies/. "$STAGE/owo-buddy/share/owo-buddy/buddies/"
+          install -m 0644 src/owo-core/crates/owo-buddyd/owo-component.json "$STAGE/owo-buddy/share/owo-buddy/components/owo-buddy.json"
+          cp -R src/owo-core/spec/buddies/. "$STAGE/owo-buddy/share/owo-buddy/buddies/"
 
           # 3. Assemble .app bundles via each repository's canonical packaging script
-          if grep -q -- '--version' src/owo-core-v2/scripts/package-mux-app.sh; then
-            bash src/owo-core-v2/scripts/package-mux-app.sh \
+          if grep -q -- '--version' src/owo-core/scripts/package-mux-app.sh; then
+            bash src/owo-core/scripts/package-mux-app.sh \
               --out "$STAGE/apps" \
               --binary "$CORE_BIN/owo-mux" \
               --version "$VER"
           else
-            bash src/owo-core-v2/scripts/package-mux-app.sh \
+            bash src/owo-core/scripts/package-mux-app.sh \
               --out "$STAGE/apps" \
               --binary "$CORE_BIN/owo-mux"
             /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${VER}" "$STAGE/apps/OwO Mux.app/Contents/Info.plist"
@@ -213,11 +213,11 @@ jobs:
           fi
           if [ ! -d "$STAGE/apps/OwO Mux.app/Contents/Resources/fonts" ]; then
             mkdir -p "$STAGE/apps/OwO Mux.app/Contents/Resources/fonts"
-            install -m 0644 src/owo-core-v2/spec/fonts/* "$STAGE/apps/OwO Mux.app/Contents/Resources/fonts/"
+            install -m 0644 src/owo-core/spec/fonts/* "$STAGE/apps/OwO Mux.app/Contents/Resources/fonts/"
           fi
           if [ ! -f "$STAGE/apps/OwO Mux.app/Contents/Resources/owo-component.json" ]; then
             mkdir -p "$STAGE/apps/OwO Mux.app/Contents/Resources"
-            python3 - src/owo-core-v2/crates/owo-mux/owo-component.json "$STAGE/apps/OwO Mux.app/Contents/Resources/owo-component.json" "$VER" <<'PY'
+            python3 - src/owo-core/crates/owo-mux/owo-component.json "$STAGE/apps/OwO Mux.app/Contents/Resources/owo-component.json" "$VER" <<'PY'
           import json, sys
           doc = json.load(open(sys.argv[1], encoding="utf-8"))
           doc["version"] = sys.argv[3]
@@ -263,18 +263,18 @@ jobs:
             HAVE_SYSX_PROFILES=1
           fi
 
-          if [ -d "src/owo-speak-v2/Xcode/OwOSpeak.xcodeproj" ] \
-            && [ -f "src/owo-speak-v2/scripts/build-release-app.sh" ] \
+          if [ -d "src/owo-speak/Xcode/OwOSpeak.xcodeproj" ] \
+            && [ -f "src/owo-speak/scripts/build-release-app.sh" ] \
             && [ "$HAVE_SYSX_PROFILES" -eq 1 ]; then
             OWO_RELEASE_VERSION="$VER" APPLE_TEAM_ID="$APPLE_TEAM_ID" \
-              bash src/owo-speak-v2/scripts/build-release-app.sh --out "$STAGE/apps"
+              bash src/owo-speak/scripts/build-release-app.sh --out "$STAGE/apps"
           else
-            SPEAK_BIN="src/owo-speak-v2/.build/arm64-apple-macosx/release/owo-speak"
-            XPC_BIN="src/owo-speak-v2/.build/arm64-apple-macosx/release/owo-core-xpc"
-            if grep -q -- '--no-sign' src/owo-speak-v2/scripts/bundle-app.sh; then
-              bash src/owo-speak-v2/scripts/bundle-app.sh --no-sign "$SPEAK_BIN" "$XPC_BIN" "$STAGE/apps"
+            SPEAK_BIN="src/owo-speak/.build/arm64-apple-macosx/release/owo-speak"
+            XPC_BIN="src/owo-speak/.build/arm64-apple-macosx/release/owo-core-xpc"
+            if grep -q -- '--no-sign' src/owo-speak/scripts/bundle-app.sh; then
+              bash src/owo-speak/scripts/bundle-app.sh --no-sign "$SPEAK_BIN" "$XPC_BIN" "$STAGE/apps"
             else
-              bash src/owo-speak-v2/scripts/bundle-app.sh "$SPEAK_BIN" "$XPC_BIN" "$STAGE/apps"
+              bash src/owo-speak/scripts/bundle-app.sh "$SPEAK_BIN" "$XPC_BIN" "$STAGE/apps"
             fi
             /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${VER}" "$STAGE/apps/OwO Speak.app/Contents/Info.plist"
             /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${VER}" "$STAGE/apps/OwO Speak.app/Contents/Info.plist"
@@ -285,8 +285,8 @@ jobs:
             fi
           fi
 
-          bash src/owo-macros-v2/scripts/bundle-app.sh \
-            "src/owo-macros-v2/.build/arm64-apple-macosx/release/owo-macrosd" \
+          bash src/owo-macros/scripts/bundle-app.sh \
+            "src/owo-macros/.build/arm64-apple-macosx/release/owo-macrosd" \
             "$STAGE/apps"
           /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${VER}" "$STAGE/apps/OwO Macros.app/Contents/Info.plist"
           /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${VER}" "$STAGE/apps/OwO Macros.app/Contents/Info.plist"
@@ -351,13 +351,13 @@ jobs:
             if [ -d "$app_dir/Contents/Library/SystemExtensions" ]; then
               while IFS= read -r -d '' sysx; do
                 has_sysx=1
-                sign_preserving_or_applying_entitlements "$sysx" "src/owo-speak-v2/Packaging/OwOSpeakCameraExtension.entitlements"
+                sign_preserving_or_applying_entitlements "$sysx" "src/owo-speak/Packaging/OwOSpeakCameraExtension.entitlements"
                 codesign --verify --strict "$sysx"
               done < <(find "$app_dir/Contents/Library/SystemExtensions" -maxdepth 1 -name "*.systemextension" -print0)
             fi
 
             if [ "$app_name" = "OwO Speak.app" ] && [ "$has_sysx" -eq 1 ]; then
-              sign_preserving_or_applying_entitlements "$app_dir" "src/owo-speak-v2/Packaging/OwOSpeak.entitlements"
+              sign_preserving_or_applying_entitlements "$app_dir" "src/owo-speak/Packaging/OwOSpeak.entitlements"
             else
               codesign --force --options runtime --timestamp --sign "$APPLE_SIGNING_IDENTITY" "$app_dir"
             fi

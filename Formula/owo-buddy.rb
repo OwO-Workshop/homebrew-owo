@@ -3,15 +3,15 @@
 # Optional Option A Fun companion daemon and default sprite packs for The OwO Line v2.
 class OwoBuddy < Formula
   desc "Optional Fun companion daemon and default sprite packs for The OwO Line v2"
-  homepage "https://github.com/OwO-Workshop/owo-core-v2"
-  url "https://github.com/OwO-Workshop/homebrew-owo-v2/releases/download/v2.0.0/owo-buddy-2.0.0-aarch64-apple-darwin.tar.gz"
+  homepage "https://github.com/OwO-Workshop/owo-core"
+  url "https://github.com/OwO-Workshop/homebrew-owo/releases/download/v2.0.0/owo-buddy-2.0.0-aarch64-apple-darwin.tar.gz"
   # shortcut: pending v2.0.0 tarball publish, replace with SHA256SUMS.txt digest on first release tag
   sha256 "d8ee7d3b50fb8b4ce59b530a74b6d15fb6c03b79efc5ac40c673516b9fa57b54"
   license "Apache-2.0"
 
   depends_on arch: :arm64
   depends_on :macos
-  depends_on "owo-workshop/owo-v2/owo-core"
+  depends_on "owo-workshop/owo/owo-core"
 
   def install
     libexec.install "libexec/owo-buddyd"
@@ -26,6 +26,7 @@ class OwoBuddy < Formula
         install -d -m 0700 ~/.owo/global/components
         install -m 0600 "#{opt_pkgshare}/components/owo-buddy.json" ~/.owo/global/components/owo-buddy.json
 
+      Optional local Metal LLM chat uses a user-supplied Qwen2.5-1.5B GGUF model (zero network).
       When display.mode is set to "boring", owo-buddyd self-exits to 0 MB RAM.
     EOS
   end

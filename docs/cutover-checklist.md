@@ -11,11 +11,11 @@ Operational runbook for cutting `mbp` over from v1 to The OwO Line v2 (`aarch64-
 Complete every check before stopping v1 or modifying live LaunchAgents on `mbp`:
 
 1. **Cross-repo readiness:** Confirm all Phase 0–3 and Wave 4–5 CI gates and the 1,000-cycle soak on `mini` are green across:
-   - `OwO-Workshop/owo-core-v2`
-   - `OwO-Workshop/owo-speak-v2`
-   - `OwO-Workshop/owo-macros-v2`
-   - `OwO-Workshop/owo-hardware-v2`
-   - `OwO-Workshop/homebrew-owo-v2`
+   - `OwO-Workshop/owo-core`
+   - `OwO-Workshop/owo-speak`
+   - `OwO-Workshop/owo-macros`
+   - `OwO-Workshop/homebrew-owo`
+   - Note: `OwO-Workshop/owo-hardware` is paused post-MVP and is excluded from the MVP release/tap cutover.
 2. **Release provenance & signing check:** For the target `v2.0.0` release tag, verify `SHA256SUMS.txt`, keyless SLSA `.sigstore.json` bundles (`cosign verify-blob`), notarization/stapling (`codesign --verify --deep --strict`, `xcrun stapler validate`), and Zone B1 entitlements (`bash scripts/lint-entitlements.sh`).
 3. **Host backup on `mbp`:** Create a private (`0700`) timestamped pre-cutover backup before touching any v1 runtime files:
    ```bash
@@ -48,7 +48,7 @@ Complete every check before stopping v1 or modifying live LaunchAgents on `mbp`:
    brew services list | grep owo || true
    brew list --formula | grep '^owo' || true
    brew list --cask | grep '^owo' || true
-   # Stop and uninstall any v1 formulas/casks before tapping owo-v2.
+   # Stop and uninstall any v1 formulas/casks before tapping owo-workshop/owo.
    ```
 3. Remove legacy v1 sockets (`ui.sock` and any stale side sockets under `$OWO_HOME`):
    ```bash
@@ -56,16 +56,16 @@ Complete every check before stopping v1 or modifying live LaunchAgents on `mbp`:
    # Remove stale v1 sockets (never delete active v2 global/run/owod.sock once started).
    ```
 
-### 1.2 Install v2 Option A packages from `homebrew-owo-v2`
+### 1.2 Install v2 Option A packages from `homebrew-owo`
 1. Tap and install the 100% Boring base (`owo-core`), optional Fun companion (`owo-buddy`), and native Apple Silicon casks:
    ```bash
-   brew tap owo-workshop/owo-v2
-   brew install owo-workshop/owo-v2/owo-core
+   brew tap owo-workshop/owo
+   brew install owo-workshop/owo/owo-core
    # Optional Option A Fun plugin (skip on 100% Boring hosts):
-   # brew install owo-workshop/owo-v2/owo-buddy
-   brew install --cask owo-workshop/owo-v2/owo-mux
-   brew install --cask owo-workshop/owo-v2/owo-speak
-   brew install --cask owo-workshop/owo-v2/owo-macros
+   # brew install owo-workshop/owo/owo-buddy
+   brew install --cask owo-workshop/owo/owo-mux
+   brew install --cask owo-workshop/owo/owo-speak
+   brew install --cask owo-workshop/owo/owo-macros
    ```
 2. Install the canonical `dev.owo.owod` LaunchAgent, migrate/heal `$OWO_HOME` permissions, and start `owod`:
    ```bash
@@ -152,30 +152,36 @@ done
 
 | Repository | Disposition | Notes |
 | --- | --- | --- |
-| `OwO-Workshop/owo-spec` | Archive -> Delete | Replaced by `owo-core-v2` (`crates/owo-ctl`, `spec/`) |
-| `OwO-Workshop/owo-control` | Archive -> Delete | Replaced by `owo-core-v2` (`crates/owod`, `crates/owo-cli`, daemons) |
-| `OwO-Workshop/owo-mux` | Archive -> Delete | Replaced by `owo-core-v2` (`crates/owo-mux`) |
-| `OwO-Workshop/owo-speak` | Archive -> Delete | Frees canonical name for `owo-speak-v2` |
-| `OwO-Workshop/owo-hardware` | Archive -> Delete | Frees canonical name for `owo-hardware-v2` |
-| `OwO-Workshop/owo-macros` | Archive -> Delete | Frees canonical name for `owo-macros-v2` |
-| `OwO-Workshop/homebrew-owo` | Archive -> Delete | Frees canonical tap name for `homebrew-owo-v2` |
-| `OwO-Workshop/owo-spec-v2` | Delete | Empty placeholder superseded by `owo-core-v2` monorepo |
-| `OwO-Workshop/owo-control-v2` | Delete | Empty placeholder superseded by `owo-core-v2` monorepo |
-| `OwO-Workshop/owo-mux-v2` | Delete | Empty placeholder superseded by `owo-core-v2` monorepo |
+| `OwO-Workshop/owo-spec` | Archive -> Delete | Replaced by `owo-core` (`crates/owo-ctl`, `spec/`) |
+| `OwO-Workshop/owo-control` | Archive -> Delete | Replaced by `owo-core` (`crates/owod`, `crates/owo-cli`, daemons) |
+| `OwO-Workshop/owo-mux` | Archive -> Delete | Replaced by `owo-core` (`crates/owo-mux`) |
+| `OwO-Workshop/owo-speak` | Archive -> Delete | Frees canonical name for `owo-speak` |
+| `OwO-Workshop/owo-hardware` | Archive -> Delete | Frees canonical name (`owo-hardware` is paused post-MVP) |
+| `OwO-Workshop/owo-macros` | Archive -> Delete | Frees canonical name for `owo-macros` |
+| `OwO-Workshop/homebrew-owo` (v1) | **Rename -> `homebrew-owo-v1` & Archive (Not Deleted)** | Renamed to `OwO-Workshop/homebrew-owo-v1` and archived (not deleted) to preserve v1 release history while freeing `homebrew-owo` |
+| `OwO-Workshop/owo-spec-v2` | Delete | Empty placeholder superseded by `owo-core` monorepo |
+| `OwO-Workshop/owo-control-v2` | Delete | Empty placeholder superseded by `owo-core` monorepo |
+| `OwO-Workshop/owo-mux-v2` | Delete | Empty placeholder superseded by `owo-core` monorepo |
 | `OwO-Workshop/owo-harness` | **Keep** | Preserved in-place for rolling harness sync (`owo-harness-v2` reconciled before retiring) |
 | `owo-engine`, `owo-maker`, `owo-pixel`, `owo-print`, `owo-room`, `owo-site` | **Keep (Parked)** | Parked for post-v2 re-integration via `owo-component.json` |
 
-### 3.3 Archive first, then delete (requires explicit human approval)
-1. **Archive (reversible):**
+### 3.3 Archive, rename v1 tap, then delete remaining v1 repos (requires explicit human approval)
+1. **Rename v1 tap and archive (preserved — never deleted):**
    ```bash
-   for repo in owo-spec owo-control owo-mux owo-speak owo-hardware owo-macros homebrew-owo; do
+   gh repo rename homebrew-owo-v1 -R OwO-Workshop/homebrew-owo --yes
+   gh repo archive OwO-Workshop/homebrew-owo-v1 --yes
+   ```
+2. **Archive remaining v1 repos (reversible):**
+   ```bash
+   for repo in owo-spec owo-control owo-mux owo-speak owo-hardware owo-macros; do
      gh repo archive "OwO-Workshop/${repo}" --yes
    done
    ```
-2. **Delete (irreversible — run only immediately before Section 4 rename to free canonical names):**
+3. **Delete archived non-tap v1 repos and empty placeholders (irreversible — run only immediately before Section 4 rename to free canonical names):**
    ```bash
    # Requires delete_repo scope (`gh auth refresh -s delete_repo`) and explicit human sign-off.
-   for repo in owo-spec owo-control owo-mux owo-speak owo-hardware owo-macros homebrew-owo owo-spec-v2 owo-control-v2 owo-mux-v2; do
+   # Note: OwO-Workshop/homebrew-owo-v1 is archived and NOT deleted.
+   for repo in owo-spec owo-control owo-mux owo-speak owo-hardware owo-macros owo-spec-v2 owo-control-v2 owo-mux-v2; do
      gh repo delete "OwO-Workshop/${repo}" --yes
    done
    ```
@@ -198,13 +204,13 @@ gh repo rename owo-hardware -R OwO-Workshop/owo-hardware-v2 --yes
 gh repo rename homebrew-owo -R OwO-Workshop/homebrew-owo-v2 --yes
 ```
 
-| Old `*-v2` Repo | Canonical Repo |
-| --- | --- |
-| `OwO-Workshop/owo-core-v2` | `OwO-Workshop/owo-core` |
-| `OwO-Workshop/owo-speak-v2` | `OwO-Workshop/owo-speak` |
-| `OwO-Workshop/owo-macros-v2` | `OwO-Workshop/owo-macros` |
-| `OwO-Workshop/owo-hardware-v2` | `OwO-Workshop/owo-hardware` |
-| `OwO-Workshop/homebrew-owo-v2` | `OwO-Workshop/homebrew-owo` |
+| Old `*-v2` Repo | Canonical Repo | Status |
+| --- | --- | --- |
+| `OwO-Workshop/owo-core-v2` | `OwO-Workshop/owo-core` | Active (MVP) |
+| `OwO-Workshop/owo-speak-v2` | `OwO-Workshop/owo-speak` | Active (MVP) |
+| `OwO-Workshop/owo-macros-v2` | `OwO-Workshop/owo-macros` | Active (MVP) |
+| `OwO-Workshop/owo-hardware-v2` | `OwO-Workshop/owo-hardware` | Paused post-MVP |
+| `OwO-Workshop/homebrew-owo-v2` | `OwO-Workshop/homebrew-owo` | Active (MVP; v1 archived as `homebrew-owo-v1`) |
 
 ### 4.3 Post-rename URL, tap, workflow & manifest updates
 Update every `-v2` reference in a single PR on `OwO-Workshop/homebrew-owo` (and matching cross-repo workflow/doc PRs):

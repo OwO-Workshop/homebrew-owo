@@ -37,7 +37,7 @@ expect_fail() {
   fi
 }
 
-echo "==> Running homebrew-owo-v2 tap verification suite"
+echo "==> Running homebrew-owo tap verification suite"
 
 REQUIRED_FILES=(
   "Formula/owo-core.rb"
@@ -182,8 +182,8 @@ for token in (
     "attestations: write",
     "OWO_TEAM_ID:",
     "package-mux-app.sh",
-    "owo-speak-v2/scripts/bundle-app.sh",
-    "owo-macros-v2/scripts/bundle-app.sh",
+    "owo-speak/scripts/bundle-app.sh",
+    "owo-macros/scripts/bundle-app.sh",
     "chmod -R go-w",
     "APPLE_NOTARY_KEY_P8_BASE64",
     "APPLE_NOTARY_KEY_ID",
@@ -192,7 +192,16 @@ for token in (
     '"Accepted"',
 ):
     assert token in workflow, f".github/workflows/release.yml missing '{token}'"
+assert "owo-hardware" not in workflow, ".github/workflows/release.yml must not clone paused owo-hardware"
 assert "owo-hardware-v2" not in workflow, ".github/workflows/release.yml must not clone unused owo-hardware-v2"
+for legacy in (
+    "owo-core-v2",
+    "owo-speak-v2",
+    "owo-macros-v2",
+    "homebrew-owo-v2",
+    "owo-workshop/owo-v2",
+):
+    assert legacy not in workflow, f".github/workflows/release.yml must not reference legacy slug '{legacy}'"
 assert workflow.index("Import Apple Developer ID signing certificate") < workflow.index("build-release-app.sh"), (
     ".github/workflows/release.yml must import Developer ID cert before build-release-app.sh"
 )
@@ -381,12 +390,14 @@ required_tokens = (
     ".pre-v<N>.bak",
     "dev.owo.control-ui.plist",
     "ui.sock",
-    "owo-core-v2",
-    "owo-speak-v2",
-    "owo-macros-v2",
-    "owo-hardware-v2",
-    "homebrew-owo-v2",
+    "owo-core",
+    "owo-speak",
+    "owo-macros",
+    "owo-hardware",
     "homebrew-owo",
+    "homebrew-owo-v1",
+    "brew tap owo-workshop/owo",
+    "paused post-MVP",
 )
 for token in required_tokens:
     assert token in doc, f"docs/cutover-checklist.md missing required token '{token}'"

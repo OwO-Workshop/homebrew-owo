@@ -1,4 +1,4 @@
-# Agent Guide — `OwO-Workshop/homebrew-owo-v2`
+# Agent Guide — OwO-Workshop/homebrew-owo
 
 Homebrew tap for **The OwO Line v2 ("Playfully Powerful")** covering `owo-core`, optional `owo-buddy`, `owo-mux`, `owo-speak`, and `owo-macros` (`aarch64-apple-darwin`).
 
