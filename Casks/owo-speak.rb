@@ -16,6 +16,8 @@ cask "owo-speak" do
 
   app "OwO Speak.app"
 
+  uninstall quit: "dev.owo-workshop.owo-speak"
+
   zap trash: [
     "~/.owo/products/speak",
     "~/Library/Preferences/dev.owo-workshop.owo-speak.plist",

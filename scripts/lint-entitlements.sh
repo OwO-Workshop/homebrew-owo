@@ -91,6 +91,11 @@ import sys
 label, source, zone = sys.argv[1], sys.argv[2], sys.argv[3]
 raw = open(source, "rb").read().strip()
 if not raw:
+    if zone == "B1_SYSX":
+        print(f"Error: missing required sandbox entitlements on Zone {zone} artifact '{label}'", file=sys.stderr)
+        print("Cause: B1_SYSX system extensions must carry com.apple.security.app-sandbox == True.", file=sys.stderr)
+        print("Fix: sign the .systemextension with its sandboxed allowlisted .entitlements plist.", file=sys.stderr)
+        sys.exit(1)
     sys.exit(0)
 
 # codesign -d --entitlements :- may emit a binary blob prefix before <?xml; slice to XML root.
@@ -122,7 +127,9 @@ if not isinstance(entitlements, dict):
     sys.exit(1)
 
 # Zone B1 binaries carry zero network entitlements and zero insecure code-signing/debug relaxations.
-# Zone B2 (owo-ssh-bridge) still forbids server/JIT/debug/unrestricted-FS entitlements.
+# Zone B1_SPEAK_HOST permits com.apple.developer.system-extension.install while remaining zero-network.
+# Zone B1_SYSX (*.systemextension) requires App Sandbox and enforces a strict 6-key allowlist.
+# Zone B2 (owo-ssh-bridge) still forbids server/JIT/debug/unrestricted-FS/system-extension entitlements.
 common_forbidden = {
     "com.apple.security.network.server",
     "com.apple.security.cs.allow-jit",
@@ -132,12 +139,42 @@ common_forbidden = {
     "com.apple.security.get-task-allow",
     "com.apple.security.files.all",
     "com.apple.security.temporary-exception.files.absolute-path.read-write",
-}
-zone_b1_forbidden = common_forbidden | {
-    "com.apple.security.network.client",
+    "com.apple.security.temporary-exception.sbpl",
+    "com.apple.security.temporary-exception.files.absolute-path.read-only",
+    "com.apple.security.temporary-exception.mach-lookup.global-name",
 }
 
-forbidden = zone_b1_forbidden if zone == "B1" else common_forbidden
+if zone == "B1_SYSX":
+    if entitlements.get("com.apple.security.app-sandbox") is not True:
+        print(f"Error: missing required App Sandbox entitlement on Zone {zone} artifact '{label}'", file=sys.stderr)
+        print("Cause: B1_SYSX system extensions require com.apple.security.app-sandbox == True.", file=sys.stderr)
+        print("Fix: enable com.apple.security.app-sandbox in the .systemextension entitlements and re-sign.", file=sys.stderr)
+        sys.exit(1)
+    sysx_allowlist = {
+        "com.apple.security.app-sandbox",
+        "com.apple.security.application-groups",
+        "com.apple.security.device.camera",
+        "com.apple.application-identifier",
+        "com.apple.developer.team-identifier",
+        "com.apple.security.cs.hardened-runtime",
+    }
+    disallowed = sorted(k for k in entitlements if k not in sysx_allowlist)
+    if disallowed:
+        print(f"Error: non-allowlisted macOS entitlement(s) on Zone {zone} artifact '{label}'", file=sys.stderr)
+        print(f"Cause: detected keys outside B1_SYSX allowlist: {', '.join(disallowed)}", file=sys.stderr)
+        print("Fix: restrict the .systemextension entitlements strictly to the B1_SYSX allowlist and re-sign.", file=sys.stderr)
+        sys.exit(1)
+    sys.exit(0)
+
+if zone == "B1_SPEAK_HOST":
+    forbidden = common_forbidden | {"com.apple.security.network.client"}
+elif zone == "B2":
+    forbidden = common_forbidden | {"com.apple.developer.system-extension.install"}
+else:
+    forbidden = common_forbidden | {
+        "com.apple.security.network.client",
+        "com.apple.developer.system-extension.install",
+    }
 
 def is_enabled(val):
     if isinstance(val, bool):
@@ -335,10 +372,10 @@ inspect_artifacts_dir() {
 
   check_adr0002_paths "$dir"
 
-  # 1. Check any standalone .entitlements or .plist files.
+  # 1. Check any standalone .entitlements or .plist files (skipping non-entitlement bundle metadata plists).
   while IFS= read -r -d '' plist_path; do
     case "$(basename "$plist_path")" in
-      Info.plist) continue ;;
+      Info.plist|version.plist) continue ;;
     esac
     check_entitlements_xml "$plist_path" "$plist_path" "B1"
   done < <(find "$dir" -type f \( -name "*.entitlements" -o -name "*.plist" \) -print0)
@@ -381,9 +418,19 @@ PY
     local name zone rc
     name="$(basename "$bin_path")"
     zone="B1"
-    if [ "$name" = "owo-ssh-bridge" ]; then
-      zone="B2"
-    fi
+    case "$bin_path" in
+      *.systemextension/Contents/MacOS/*)
+        zone="B1_SYSX"
+        ;;
+      */"OwO Speak.app/Contents/MacOS/owo-speak"|"OwO Speak.app/Contents/MacOS/owo-speak")
+        zone="B1_SPEAK_HOST"
+        ;;
+      *)
+        if [ "$name" = "owo-ssh-bridge" ]; then
+          zone="B2"
+        fi
+        ;;
+    esac
 
     : > "$TMP_ENT"
     set +e
@@ -399,7 +446,7 @@ PY
       : > "$TMP_ENT"
     fi
 
-    if [ -s "$TMP_ENT" ]; then
+    if [ -s "$TMP_ENT" ] || [ "$zone" = "B1_SYSX" ]; then
       check_entitlements_xml "$bin_path" "$TMP_ENT" "$zone"
     fi
     inspected=$((inspected + 1))

@@ -20,16 +20,9 @@ class OwoCore < Formula
                     "libexec/owo-stats",
                     "libexec/owo-ssh-bridge"
 
-    (pkgshare/"components").install Dir["share/owo/components/*.json"] if Dir.exist?("share/owo/components")
-    (pkgshare/"fonts").install Dir["share/owo/fonts/*"] if Dir.exist?("share/owo/fonts")
+    (share/"owo/components").install Dir["share/owo/components/*.json"] if Dir.exist?("share/owo/components")
+    (share/"owo/fonts").install Dir["share/owo/fonts/*"] if Dir.exist?("share/owo/fonts")
     pkgshare.install "db-versions.json" if File.exist?("db-versions.json")
-  end
-
-  service do
-    run [opt_bin/"owod", "serve"]
-    keep_alive true
-    log_path var/"log/owod.log"
-    error_log_path var/"log/owod.err.log"
   end
 
   def caveats
@@ -37,11 +30,8 @@ class OwoCore < Formula
       owo-core installs the 100% Boring base (zero Fun assets, zero companion daemon).
       State lives under ~/.owo/ (mode 0700) with 0600 databases and sockets.
 
-      Start the control-plane daemon:
-        brew services start owo-core
-
-      Verify permissions and component manifests:
-        owo doctor --fix
+      Initialize ~/.owo/, verify component manifests, and install the socket-activated owod LaunchAgent:
+        owo doctor --fix && owo daemon install
     EOS
   end
 

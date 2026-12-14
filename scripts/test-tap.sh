@@ -137,9 +137,16 @@ speak = open("Casks/owo-speak.rb", encoding="utf-8").read()
 macros = open("Casks/owo-macros.rb", encoding="utf-8").read()
 workflow = open(".github/workflows/release.yml", encoding="utf-8").read()
 
-# owo-core: 100% Boring base, real core binaries, zero buddy references.
+# owo-core: 100% Boring base, real core binaries, share/owo paths, no conflicting service block, zero buddy references.
 for token in ("owo", "owod", "owo-ptyd", "owo-authd", "owo-hw-broker", "owo-stats", "owo-ssh-bridge"):
     assert token in core, f"Formula/owo-core.rb missing expected binary '{token}'"
+assert 'share/"owo/components"' in core, 'Formula/owo-core.rb must install manifests to share/"owo/components"'
+assert 'share/"owo/fonts"' in core, 'Formula/owo-core.rb must install fonts to share/"owo/fonts"'
+assert 'pkgshare/"components"' not in core, 'Formula/owo-core.rb must not install manifests to pkgshare/"components"'
+assert 'pkgshare/"fonts"' not in core, 'Formula/owo-core.rb must not install fonts to pkgshare/"fonts"'
+assert "service do" not in core, "Formula/owo-core.rb must not define a conflicting non-socket-activated service block"
+assert "brew services" not in core, "Formula/owo-core.rb caveats must not instruct brew services"
+assert "owo doctor --fix && owo daemon install" in core, "Formula/owo-core.rb caveats must align with owo doctor --fix && owo daemon install"
 for forbidden in ("owo-buddy", "owo-buddyd", "buddy.db", "spec/buddies"):
     assert forbidden not in core, f"Formula/owo-core.rb must not reference '{forbidden}'"
 
@@ -154,6 +161,7 @@ assert "owo-component.json" in mux, "Casks/owo-mux.rb must document/verify owo-c
 assert "arch: :arm64" in mux, "Casks/owo-mux.rb must pin arm64"
 
 assert 'app "OwO Speak.app"' in speak, "Casks/owo-speak.rb must install OwO Speak.app"
+assert 'uninstall quit: "dev.owo-workshop.owo-speak"' in speak, "Casks/owo-speak.rb must quit OwO Speak on uninstall/upgrade"
 assert "owo-component.json" in speak, "Casks/owo-speak.rb must reference owo-component.json"
 assert "arch: :arm64" in speak, "Casks/owo-speak.rb must pin arm64"
 
@@ -172,8 +180,17 @@ for token in (
     "lint-entitlements.sh",
     "id-token: write",
     "attestations: write",
+    "OWO_TEAM_ID:",
+    "package-mux-app.sh",
+    "owo-speak-v2/scripts/bundle-app.sh",
+    "owo-macros-v2/scripts/bundle-app.sh",
+    "chmod -R go-w",
+    "APPLE_NOTARY_KEY_P8_BASE64",
+    "APPLE_NOTARY_KEY_ID",
+    "APPLE_NOTARY_ISSUER_ID",
 ):
     assert token in workflow, f".github/workflows/release.yml missing '{token}'"
+assert "owo-hardware-v2" not in workflow, ".github/workflows/release.yml must not clone unused owo-hardware-v2"
 PY
 then
   pass "Option A split, real binary names, and release CI contract verified"
@@ -235,6 +252,100 @@ cat > "$TMP_DIR/debug.entitlements" <<'XML'
 </plist>
 XML
 
+cat > "$TMP_DIR/temp-sbpl.entitlements" <<'XML'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>com.apple.security.temporary-exception.sbpl</key>
+  <array><string>(allow default)</string></array>
+</dict>
+</plist>
+XML
+
+cat > "$TMP_DIR/temp-fs-ro.entitlements" <<'XML'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>com.apple.security.temporary-exception.files.absolute-path.read-only</key>
+  <array><string>/etc/</string></array>
+</dict>
+</plist>
+XML
+
+cat > "$TMP_DIR/temp-mach.entitlements" <<'XML'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>com.apple.security.temporary-exception.mach-lookup.global-name</key>
+  <array><string>com.example.service</string></array>
+</dict>
+</plist>
+XML
+
+cat > "$TMP_DIR/sysx-install.entitlements" <<'XML'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>com.apple.developer.system-extension.install</key>
+  <true/>
+</dict>
+</plist>
+XML
+
+cat > "$TMP_DIR/sysx-clean.entitlements" <<'XML'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>com.apple.security.app-sandbox</key>
+  <true/>
+  <key>com.apple.security.application-groups</key>
+  <array><string>8LQ6QL6WKH.dev.owo-workshop.owo-speak</string></array>
+</dict>
+</plist>
+XML
+
+cat > "$TMP_DIR/sysx-no-sandbox.entitlements" <<'XML'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>com.apple.security.application-groups</key>
+  <array><string>8LQ6QL6WKH.dev.owo-workshop.owo-speak</string></array>
+</dict>
+</plist>
+XML
+
+cat > "$TMP_DIR/sysx-net.entitlements" <<'XML'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>com.apple.security.app-sandbox</key>
+  <true/>
+  <key>com.apple.security.network.client</key>
+  <true/>
+</dict>
+</plist>
+XML
+
+cat > "$TMP_DIR/sysx-mic.entitlements" <<'XML'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>com.apple.security.app-sandbox</key>
+  <true/>
+  <key>com.apple.security.device.audio-input</key>
+  <true/>
+</dict>
+</plist>
+XML
+
 expect_ok "lint-entitlements accepts clean plist" \
   bash scripts/lint-entitlements.sh --plist "$TMP_DIR/clean.entitlements"
 expect_fail "lint-entitlements rejects network.client plist" \
@@ -243,6 +354,14 @@ expect_fail "lint-entitlements rejects network.server plist" \
   bash scripts/lint-entitlements.sh --plist "$TMP_DIR/net-server.entitlements"
 expect_fail "lint-entitlements rejects get-task-allow plist" \
   bash scripts/lint-entitlements.sh --plist "$TMP_DIR/debug.entitlements"
+expect_fail "lint-entitlements rejects temporary-exception.sbpl plist" \
+  bash scripts/lint-entitlements.sh --plist "$TMP_DIR/temp-sbpl.entitlements"
+expect_fail "lint-entitlements rejects temporary-exception.files.absolute-path.read-only plist" \
+  bash scripts/lint-entitlements.sh --plist "$TMP_DIR/temp-fs-ro.entitlements"
+expect_fail "lint-entitlements rejects temporary-exception.mach-lookup.global-name plist" \
+  bash scripts/lint-entitlements.sh --plist "$TMP_DIR/temp-mach.entitlements"
+expect_fail "lint-entitlements rejects system-extension.install on generic B1 plist" \
+  bash scripts/lint-entitlements.sh --plist "$TMP_DIR/sysx-install.entitlements"
 
 # Real Mach-O codesign tests on macOS.
 if command -v codesign >/dev/null 2>&1 && [ -x /usr/bin/true ]; then
@@ -261,6 +380,64 @@ if command -v codesign >/dev/null 2>&1 && [ -x /usr/bin/true ]; then
   codesign --force --sign - --entitlements "$TMP_DIR/net-server.entitlements" "$TMP_DIR/bad-app/OwO Mux.app/Contents/MacOS/owo-mux" >/dev/null 2>&1
   expect_fail "lint-entitlements rejects signed Zone B1 .app bundle with network.server" \
     bash scripts/lint-entitlements.sh --artifacts "$TMP_DIR/bad-app"
+
+  # Positive B1_SYSX + B1_SPEAK_HOST + Info.plist/version.plist skip test.
+  SYSX_REL="OwO Speak.app/Contents/Library/SystemExtensions/dev.owo-workshop.owo-speak.camera-extension.systemextension"
+  mkdir -p "$TMP_DIR/sysx-ok/OwO Speak.app/Contents/MacOS" "$TMP_DIR/sysx-ok/$SYSX_REL/Contents/MacOS"
+  printf '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>dev.owo-workshop.owo-speak</string></dict></plist>\n' \
+    > "$TMP_DIR/sysx-ok/OwO Speak.app/Contents/Info.plist"
+  printf '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleVersion</key><string>2.0.0</string></dict></plist>\n' \
+    > "$TMP_DIR/sysx-ok/$SYSX_REL/Contents/version.plist"
+  if command -v plutil >/dev/null 2>&1; then
+    plutil -convert binary1 "$TMP_DIR/sysx-ok/$SYSX_REL/Contents/version.plist"
+  fi
+  cp /usr/bin/true "$TMP_DIR/sysx-ok/OwO Speak.app/Contents/MacOS/owo-speak"
+  cp /usr/bin/true "$TMP_DIR/sysx-ok/$SYSX_REL/Contents/MacOS/camera-ext"
+  codesign --force --sign - --entitlements "$TMP_DIR/sysx-install.entitlements" "$TMP_DIR/sysx-ok/OwO Speak.app/Contents/MacOS/owo-speak" >/dev/null 2>&1
+  codesign --force --sign - --entitlements "$TMP_DIR/sysx-clean.entitlements" "$TMP_DIR/sysx-ok/$SYSX_REL/Contents/MacOS/camera-ext" >/dev/null 2>&1
+  expect_ok "lint-entitlements accepts sandboxed zero-network B1_SYSX + B1_SPEAK_HOST (skipping Info.plist/version.plist)" \
+    bash scripts/lint-entitlements.sh --artifacts "$TMP_DIR/sysx-ok"
+
+  # Negative B1_SYSX: missing app-sandbox (both empty entitlements and non-sandboxed dict).
+  mkdir -p "$TMP_DIR/sysx-empty/$SYSX_REL/Contents/MacOS"
+  cp /usr/bin/true "$TMP_DIR/sysx-empty/$SYSX_REL/Contents/MacOS/camera-ext"
+  codesign --force --sign - "$TMP_DIR/sysx-empty/$SYSX_REL/Contents/MacOS/camera-ext" >/dev/null 2>&1
+  expect_fail "lint-entitlements rejects B1_SYSX with empty entitlements (missing app-sandbox)" \
+    bash scripts/lint-entitlements.sh --artifacts "$TMP_DIR/sysx-empty"
+
+  mkdir -p "$TMP_DIR/sysx-no-sb/$SYSX_REL/Contents/MacOS"
+  cp /usr/bin/true "$TMP_DIR/sysx-no-sb/$SYSX_REL/Contents/MacOS/camera-ext"
+  codesign --force --sign - --entitlements "$TMP_DIR/sysx-no-sandbox.entitlements" "$TMP_DIR/sysx-no-sb/$SYSX_REL/Contents/MacOS/camera-ext" >/dev/null 2>&1
+  expect_fail "lint-entitlements rejects B1_SYSX without app-sandbox" \
+    bash scripts/lint-entitlements.sh --artifacts "$TMP_DIR/sysx-no-sb"
+
+  # Negative B1_SYSX: network.client.
+  mkdir -p "$TMP_DIR/sysx-net/$SYSX_REL/Contents/MacOS"
+  cp /usr/bin/true "$TMP_DIR/sysx-net/$SYSX_REL/Contents/MacOS/camera-ext"
+  codesign --force --sign - --entitlements "$TMP_DIR/sysx-net.entitlements" "$TMP_DIR/sysx-net/$SYSX_REL/Contents/MacOS/camera-ext" >/dev/null 2>&1
+  expect_fail "lint-entitlements rejects B1_SYSX with network.client" \
+    bash scripts/lint-entitlements.sh --artifacts "$TMP_DIR/sysx-net"
+
+  # Negative B1_SYSX: device.audio-input.
+  mkdir -p "$TMP_DIR/sysx-mic/$SYSX_REL/Contents/MacOS"
+  cp /usr/bin/true "$TMP_DIR/sysx-mic/$SYSX_REL/Contents/MacOS/camera-ext"
+  codesign --force --sign - --entitlements "$TMP_DIR/sysx-mic.entitlements" "$TMP_DIR/sysx-mic/$SYSX_REL/Contents/MacOS/camera-ext" >/dev/null 2>&1
+  expect_fail "lint-entitlements rejects B1_SYSX with device.audio-input" \
+    bash scripts/lint-entitlements.sh --artifacts "$TMP_DIR/sysx-mic"
+
+  # Negative non-Speak B1: owod with system-extension.install.
+  mkdir -p "$TMP_DIR/bad-owod-sysx"
+  cp /usr/bin/true "$TMP_DIR/bad-owod-sysx/owod"
+  codesign --force --sign - --entitlements "$TMP_DIR/sysx-install.entitlements" "$TMP_DIR/bad-owod-sysx/owod" >/dev/null 2>&1
+  expect_fail "lint-entitlements rejects non-Speak B1 binary (owod) with system-extension.install" \
+    bash scripts/lint-entitlements.sh --artifacts "$TMP_DIR/bad-owod-sysx"
+
+  # Negative B1_SPEAK_HOST: network.client still forbidden.
+  mkdir -p "$TMP_DIR/bad-speak-net/OwO Speak.app/Contents/MacOS"
+  cp /usr/bin/true "$TMP_DIR/bad-speak-net/OwO Speak.app/Contents/MacOS/owo-speak"
+  codesign --force --sign - --entitlements "$TMP_DIR/net-client.entitlements" "$TMP_DIR/bad-speak-net/OwO Speak.app/Contents/MacOS/owo-speak" >/dev/null 2>&1
+  expect_fail "lint-entitlements rejects B1_SPEAK_HOST with network.client" \
+    bash scripts/lint-entitlements.sh --artifacts "$TMP_DIR/bad-speak-net"
 fi
 
 # Negative ADR-0002 path leak test (build forbidden string dynamically so this test stays ADR-0002 clean).
