@@ -188,9 +188,14 @@ for token in (
     "APPLE_NOTARY_KEY_P8_BASE64",
     "APPLE_NOTARY_KEY_ID",
     "APPLE_NOTARY_ISSUER_ID",
+    "--output-format json",
+    '"Accepted"',
 ):
     assert token in workflow, f".github/workflows/release.yml missing '{token}'"
 assert "owo-hardware-v2" not in workflow, ".github/workflows/release.yml must not clone unused owo-hardware-v2"
+assert workflow.index("Import Apple Developer ID signing certificate") < workflow.index("build-release-app.sh"), (
+    ".github/workflows/release.yml must import Developer ID cert before build-release-app.sh"
+)
 PY
 then
   pass "Option A split, real binary names, and release CI contract verified"
@@ -208,143 +213,26 @@ cleanup() {
 }
 trap cleanup EXIT
 
-cat > "$TMP_DIR/clean.entitlements" <<'XML'
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>com.apple.security.hardened-runtime</key>
-  <true/>
-</dict>
-</plist>
-XML
+write_plist() {
+  local dest="$1"
+  local body="$2"
+  printf '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0">\n<dict>\n%s\n</dict>\n</plist>\n' "$body" > "$dest"
+}
 
-cat > "$TMP_DIR/net-client.entitlements" <<'XML'
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>com.apple.security.network.client</key>
-  <true/>
-</dict>
-</plist>
-XML
-
-cat > "$TMP_DIR/net-server.entitlements" <<'XML'
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>com.apple.security.network.server</key>
-  <true/>
-</dict>
-</plist>
-XML
-
-cat > "$TMP_DIR/debug.entitlements" <<'XML'
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>com.apple.security.get-task-allow</key>
-  <true/>
-</dict>
-</plist>
-XML
-
-cat > "$TMP_DIR/temp-sbpl.entitlements" <<'XML'
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>com.apple.security.temporary-exception.sbpl</key>
-  <array><string>(allow default)</string></array>
-</dict>
-</plist>
-XML
-
-cat > "$TMP_DIR/temp-fs-ro.entitlements" <<'XML'
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>com.apple.security.temporary-exception.files.absolute-path.read-only</key>
-  <array><string>/etc/</string></array>
-</dict>
-</plist>
-XML
-
-cat > "$TMP_DIR/temp-mach.entitlements" <<'XML'
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>com.apple.security.temporary-exception.mach-lookup.global-name</key>
-  <array><string>com.example.service</string></array>
-</dict>
-</plist>
-XML
-
-cat > "$TMP_DIR/sysx-install.entitlements" <<'XML'
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>com.apple.developer.system-extension.install</key>
-  <true/>
-</dict>
-</plist>
-XML
-
-cat > "$TMP_DIR/sysx-clean.entitlements" <<'XML'
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>com.apple.security.app-sandbox</key>
-  <true/>
-  <key>com.apple.security.application-groups</key>
-  <array><string>8LQ6QL6WKH.dev.owo-workshop.owo-speak</string></array>
-</dict>
-</plist>
-XML
-
-cat > "$TMP_DIR/sysx-no-sandbox.entitlements" <<'XML'
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>com.apple.security.application-groups</key>
-  <array><string>8LQ6QL6WKH.dev.owo-workshop.owo-speak</string></array>
-</dict>
-</plist>
-XML
-
-cat > "$TMP_DIR/sysx-net.entitlements" <<'XML'
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>com.apple.security.app-sandbox</key>
-  <true/>
-  <key>com.apple.security.network.client</key>
-  <true/>
-</dict>
-</plist>
-XML
-
-cat > "$TMP_DIR/sysx-mic.entitlements" <<'XML'
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>com.apple.security.app-sandbox</key>
-  <true/>
-  <key>com.apple.security.device.audio-input</key>
-  <true/>
-</dict>
-</plist>
-XML
+write_plist "$TMP_DIR/clean.entitlements" '<key>com.apple.security.hardened-runtime</key><true/>'
+write_plist "$TMP_DIR/net-client.entitlements" '<key>com.apple.security.network.client</key><true/>'
+write_plist "$TMP_DIR/net-server.entitlements" '<key>com.apple.security.network.server</key><true/>'
+write_plist "$TMP_DIR/debug.entitlements" '<key>com.apple.security.get-task-allow</key><true/>'
+write_plist "$TMP_DIR/temp-sbpl.entitlements" '<key>com.apple.security.temporary-exception.sbpl</key><array><string>(allow default)</string></array>'
+write_plist "$TMP_DIR/temp-fs-ro.entitlements" '<key>com.apple.security.temporary-exception.files.absolute-path.read-only</key><array><string>/etc/</string></array>'
+write_plist "$TMP_DIR/temp-mach.entitlements" '<key>com.apple.security.temporary-exception.mach-lookup.global-name</key><array><string>com.example.service</string></array>'
+write_plist "$TMP_DIR/temp-ae.entitlements" '<key>com.apple.security.temporary-exception.apple-events</key><array><string>com.apple.finder</string></array>'
+write_plist "$TMP_DIR/unexpanded.entitlements" '<key>com.apple.security.app-sandbox</key><true/><key>com.apple.security.application-groups</key><array><string>$(TeamIdentifierPrefix)dev.owo-workshop.owo-speak</string></array>'
+write_plist "$TMP_DIR/sysx-install.entitlements" '<key>com.apple.developer.system-extension.install</key><true/>'
+write_plist "$TMP_DIR/sysx-clean.entitlements" '<key>com.apple.security.app-sandbox</key><true/><key>com.apple.security.application-groups</key><array><string>TEAMID0000.dev.owo-workshop.owo-speak</string></array>'
+write_plist "$TMP_DIR/sysx-no-sandbox.entitlements" '<key>com.apple.security.application-groups</key><array><string>TEAMID0000.dev.owo-workshop.owo-speak</string></array>'
+write_plist "$TMP_DIR/sysx-net.entitlements" '<key>com.apple.security.app-sandbox</key><true/><key>com.apple.security.network.client</key><true/>'
+write_plist "$TMP_DIR/sysx-mic.entitlements" '<key>com.apple.security.app-sandbox</key><true/><key>com.apple.security.device.audio-input</key><true/>'
 
 expect_ok "lint-entitlements accepts clean plist" \
   bash scripts/lint-entitlements.sh --plist "$TMP_DIR/clean.entitlements"
@@ -360,6 +248,10 @@ expect_fail "lint-entitlements rejects temporary-exception.files.absolute-path.r
   bash scripts/lint-entitlements.sh --plist "$TMP_DIR/temp-fs-ro.entitlements"
 expect_fail "lint-entitlements rejects temporary-exception.mach-lookup.global-name plist" \
   bash scripts/lint-entitlements.sh --plist "$TMP_DIR/temp-mach.entitlements"
+expect_fail "lint-entitlements rejects temporary-exception.apple-events plist" \
+  bash scripts/lint-entitlements.sh --plist "$TMP_DIR/temp-ae.entitlements"
+expect_fail "lint-entitlements rejects unexpanded Xcode build variable in plist" \
+  bash scripts/lint-entitlements.sh --plist "$TMP_DIR/unexpanded.entitlements"
 expect_fail "lint-entitlements rejects system-extension.install on generic B1 plist" \
   bash scripts/lint-entitlements.sh --plist "$TMP_DIR/sysx-install.entitlements"
 
@@ -374,6 +266,10 @@ if command -v codesign >/dev/null 2>&1 && [ -x /usr/bin/true ]; then
   cp /usr/bin/true "$TMP_DIR/bad-artifacts/owod"
   codesign --force --sign - --entitlements "$TMP_DIR/net-client.entitlements" "$TMP_DIR/bad-artifacts/owod" >/dev/null 2>&1
   expect_fail "lint-entitlements rejects signed Zone B1 binary with network.client" \
+    bash scripts/lint-entitlements.sh --artifacts "$TMP_DIR/bad-artifacts"
+
+  chmod 0700 "$TMP_DIR/bad-artifacts/owod"
+  expect_fail "lint-entitlements rejects 0700 signed Zone B1 binary with network.client" \
     bash scripts/lint-entitlements.sh --artifacts "$TMP_DIR/bad-artifacts"
 
   cp /usr/bin/true "$TMP_DIR/bad-app/OwO Mux.app/Contents/MacOS/owo-mux"
@@ -398,11 +294,12 @@ if command -v codesign >/dev/null 2>&1 && [ -x /usr/bin/true ]; then
   expect_ok "lint-entitlements accepts sandboxed zero-network B1_SYSX + B1_SPEAK_HOST (skipping Info.plist/version.plist)" \
     bash scripts/lint-entitlements.sh --artifacts "$TMP_DIR/sysx-ok"
 
-  # Negative B1_SYSX: missing app-sandbox (both empty entitlements and non-sandboxed dict).
+  # Negative B1_SYSX: missing app-sandbox (empty entitlements, 0700 mode, and non-sandboxed dict).
   mkdir -p "$TMP_DIR/sysx-empty/$SYSX_REL/Contents/MacOS"
   cp /usr/bin/true "$TMP_DIR/sysx-empty/$SYSX_REL/Contents/MacOS/camera-ext"
   codesign --force --sign - "$TMP_DIR/sysx-empty/$SYSX_REL/Contents/MacOS/camera-ext" >/dev/null 2>&1
-  expect_fail "lint-entitlements rejects B1_SYSX with empty entitlements (missing app-sandbox)" \
+  chmod 0700 "$TMP_DIR/sysx-empty/$SYSX_REL/Contents/MacOS/camera-ext"
+  expect_fail "lint-entitlements rejects 0700 B1_SYSX with empty entitlements (missing app-sandbox)" \
     bash scripts/lint-entitlements.sh --artifacts "$TMP_DIR/sysx-empty"
 
   mkdir -p "$TMP_DIR/sysx-no-sb/$SYSX_REL/Contents/MacOS"
@@ -418,12 +315,18 @@ if command -v codesign >/dev/null 2>&1 && [ -x /usr/bin/true ]; then
   expect_fail "lint-entitlements rejects B1_SYSX with network.client" \
     bash scripts/lint-entitlements.sh --artifacts "$TMP_DIR/sysx-net"
 
-  # Negative B1_SYSX: device.audio-input.
+  # Negative B1_SYSX: device.audio-input (both MacOS/ and nested Helpers/).
   mkdir -p "$TMP_DIR/sysx-mic/$SYSX_REL/Contents/MacOS"
   cp /usr/bin/true "$TMP_DIR/sysx-mic/$SYSX_REL/Contents/MacOS/camera-ext"
   codesign --force --sign - --entitlements "$TMP_DIR/sysx-mic.entitlements" "$TMP_DIR/sysx-mic/$SYSX_REL/Contents/MacOS/camera-ext" >/dev/null 2>&1
   expect_fail "lint-entitlements rejects B1_SYSX with device.audio-input" \
     bash scripts/lint-entitlements.sh --artifacts "$TMP_DIR/sysx-mic"
+
+  mkdir -p "$TMP_DIR/sysx-helper/$SYSX_REL/Contents/Helpers"
+  cp /usr/bin/true "$TMP_DIR/sysx-helper/$SYSX_REL/Contents/Helpers/helper"
+  codesign --force --sign - --entitlements "$TMP_DIR/sysx-mic.entitlements" "$TMP_DIR/sysx-helper/$SYSX_REL/Contents/Helpers/helper" >/dev/null 2>&1
+  expect_fail "lint-entitlements rejects nested helper inside .systemextension with device.audio-input" \
+    bash scripts/lint-entitlements.sh --artifacts "$TMP_DIR/sysx-helper"
 
   # Negative non-Speak B1: owod with system-extension.install.
   mkdir -p "$TMP_DIR/bad-owod-sysx"

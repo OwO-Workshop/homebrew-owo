@@ -144,6 +144,22 @@ common_forbidden = {
     "com.apple.security.temporary-exception.mach-lookup.global-name",
 }
 
+def has_unexpanded_var(val):
+    if isinstance(val, str):
+        return "$(" in val
+    if isinstance(val, list):
+        return any(has_unexpanded_var(item) for item in val)
+    if isinstance(val, dict):
+        return any(has_unexpanded_var(v) for v in val.values())
+    return False
+
+unexpanded = sorted(k for k, v in entitlements.items() if has_unexpanded_var(v))
+if unexpanded:
+    print(f"Error: unexpanded Xcode build variable in entitlements on '{label}'", file=sys.stderr)
+    print(f"Cause: literal '$(' detected in entitlement key(s): {', '.join(unexpanded)}", file=sys.stderr)
+    print("Fix: resolve build variables via Xcode/provisioning profile or preserve merged entitlements before re-signing.", file=sys.stderr)
+    sys.exit(1)
+
 if zone == "B1_SYSX":
     if entitlements.get("com.apple.security.app-sandbox") is not True:
         print(f"Error: missing required App Sandbox entitlement on Zone {zone} artifact '{label}'", file=sys.stderr)
@@ -183,7 +199,10 @@ def is_enabled(val):
         return len(val) > 0
     return bool(val)
 
-violations = sorted(k for k, v in entitlements.items() if k in forbidden and is_enabled(v))
+violations = sorted(
+    k for k, v in entitlements.items()
+    if (k in forbidden or k.startswith("com.apple.security.temporary-exception.")) and is_enabled(v)
+)
 if violations:
     print(f"Error: forbidden macOS entitlement(s) on Zone {zone} artifact '{label}'", file=sys.stderr)
     print(f"Cause: detected disallowed entitlement keys: {', '.join(violations)}", file=sys.stderr)
@@ -415,20 +434,17 @@ PY
     if ! file -b "$bin_path" 2>/dev/null | grep -q "Mach-O"; then
       continue
     fi
-    local name zone rc
-    name="$(basename "$bin_path")"
+    local zone rc
     zone="B1"
     case "$bin_path" in
-      *.systemextension/Contents/MacOS/*)
+      *.systemextension/*)
         zone="B1_SYSX"
         ;;
       */"OwO Speak.app/Contents/MacOS/owo-speak"|"OwO Speak.app/Contents/MacOS/owo-speak")
         zone="B1_SPEAK_HOST"
         ;;
-      *)
-        if [ "$name" = "owo-ssh-bridge" ]; then
-          zone="B2"
-        fi
+      */libexec/owo-ssh-bridge|libexec/owo-ssh-bridge|owo-ssh-bridge)
+        zone="B2"
         ;;
     esac
 
@@ -450,7 +466,7 @@ PY
       check_entitlements_xml "$bin_path" "$TMP_ENT" "$zone"
     fi
     inspected=$((inspected + 1))
-  done < <(find "$dir" -type f -perm -111 -print0)
+  done < <(find "$dir" -type f -print0)
 
   echo "Inspected $inspected Mach-O binary/bundle executable(s) under $dir (0 entitlement violations)."
 }
