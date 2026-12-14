@@ -62,6 +62,9 @@ jobs:
   release:
     name: Build, Sign, Notarize & SLSA Attest (aarch64-apple-darwin)
     needs: verify
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+      candidate: ${{ steps.candidate.outputs.artifact-id }}
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     runs-on: macos-15
     permissions:
@@ -75,6 +78,7 @@ jobs:
         id: ver
         run: |
           ver="${VERSION#v}"
+          [[ "$ver" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Expected X.Y.Z" >&2; exit 1; }
           echo "version=$ver" >> "$GITHUB_OUTPUT"
           echo "tag=v$ver" >> "$GITHUB_OUTPUT"
 
@@ -82,23 +86,16 @@ jobs:
         uses: actions/checkout@v4
         with:
           path: tap
+          ref: refs/tags/${{ steps.ver.outputs.tag }}
 
-      - name: Checkout OwO Line v2 source repositories
+      - name: Checkout exact OwO Line source tags
+        env:
+          VER: ${{ steps.ver.outputs.version }}
         run: |
           set -euo pipefail
-          TAG="${{ steps.ver.outputs.tag }}"
-          clone_repo() {
-            local repo="$1"
-            local dest="$2"
-            if git ls-remote --exit-code --tags "https://github.com/OwO-Workshop/${repo}.git" "refs/tags/${TAG}" >/dev/null 2>&1; then
-              git clone --depth 1 --branch "$TAG" "https://github.com/OwO-Workshop/${repo}.git" "$dest"
-            else
-              git clone --depth 1 "https://github.com/OwO-Workshop/${repo}.git" "$dest"
-            fi
-          }
-          clone_repo owo-core src/owo-core
-          clone_repo owo-speak src/owo-speak
-          clone_repo owo-macros src/owo-macros
+          for repo in owo-core owo-speak owo-macros; do
+            python3 tap/scripts/release.py checkout "$VER" "https://github.com/OwO-Workshop/$repo.git" "src/$repo"
+          done
 
       - name: Setup Rust toolchain (aarch64-apple-darwin)
         uses: dtolnay/rust-toolchain@stable
@@ -474,15 +471,13 @@ jobs:
             cosign sign-blob --yes --bundle "${artifact}.sigstore.json" "$artifact"
           done
 
-      - name: Publish signed GitHub Release with SHA256SUMS.txt and .sigstore.json
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          TAG="${{ steps.ver.outputs.tag }}"
-          gh release create "$TAG" dist/release/* \
-            --title "The OwO Line v2 (${TAG})" \
-            --notes "Signed, notarized aarch64-apple-darwin release artifacts, db-versions.json, SHA256SUMS.txt, and keyless SLSA .sigstore.json bundles."
+      - name: Retain signed bytes for tap review and promotion
+        id: candidate
+        uses: actions/upload-artifact@v4
+        with:
+          name: signed-${{ steps.ver.outputs.tag }}-${{ github.run_attempt }}
+          path: dist/release/
+          if-no-files-found: error
 
       - name: Cleanup ephemeral signing keychain and notary key
         if: always()
@@ -496,3 +491,35 @@ jobs:
             done < "$RUNNER_TEMP/installed-profiles.list"
             rm -f "$RUNNER_TEMP/installed-profiles.list"
           fi
+
+  publish:
+    name: Verify signed candidate against approved tap pins and publish
+    needs: release
+    runs-on: macos-15
+    permissions:
+      contents: write
+    env:
+      VER: ${{ needs.release.outputs.version }}
+    steps:
+      - name: Checkout approved tap definitions
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Retrieve signed candidate from this build
+        uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ needs.release.outputs.candidate }}
+          merge-multiple: true
+          path: dist/release
+
+      - name: Verify pins before publishing
+        run: python3 scripts/release.py verify "$VER" dist/release
+
+      - name: Publish signed GitHub Release with SHA256SUMS.txt and .sigstore.json
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v$VER" dist/release/* --verify-tag \
+            --title "The OwO Line v2 (v$VER)" \
+            --notes "Signed, notarized aarch64-apple-darwin release artifacts, db-versions.json, SHA256SUMS.txt, and keyless SLSA .sigstore.json bundles."

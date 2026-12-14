@@ -47,6 +47,8 @@ REQUIRED_FILES=(
   "Casks/owo-macros.rb"
   "db-versions.json"
   "scripts/lint-entitlements.sh"
+  "scripts/release.py"
+  "scripts/test-release.py"
   "scripts/cutover-verify.sh"
   "docs/cutover-checklist.md"
   ".github/workflows/release.yml"
@@ -76,6 +78,8 @@ expect_ok "python3 json.tool db-versions.json" python3 -m json.tool db-versions.
 
 expect_ok "YAML parse .github/workflows/release.yml" \
   ruby -ryaml -e 'YAML.safe_load(File.read(".github/workflows/release.yml"))'
+
+expect_ok "offline release tag and checksum fixtures" python3 scripts/test-release.py
 
 # Validate db-versions.json strictly matches owo_cli::lifecycle::read_db_versions_file expectations.
 if python3 - <<'PY'
@@ -172,6 +176,12 @@ assert "arch: :arm64" in macros, "Casks/owo-macros.rb must pin arm64"
 # Release workflow required security/provenance elements.
 for token in (
     "macos-15",
+    "refs/tags/${{ steps.ver.outputs.tag }}",
+    'for repo in owo-core owo-speak owo-macros',
+    'python3 tap/scripts/release.py checkout',
+    "actions/upload-artifact@",
+    "actions/download-artifact@",
+    "--verify-tag",
     "codesign",
     "notarytool",
     "stapler",
@@ -192,6 +202,7 @@ for token in (
     '"Accepted"',
 ):
     assert token in workflow, f".github/workflows/release.yml missing '{token}'"
+assert workflow.index("python3 scripts/release.py verify") < workflow.index("gh release create")
 assert "owo-hardware" not in workflow, ".github/workflows/release.yml must not clone paused owo-hardware"
 assert "owo-hardware-v2" not in workflow, ".github/workflows/release.yml must not clone unused owo-hardware-v2"
 for legacy in (
