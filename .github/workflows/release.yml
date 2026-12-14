@@ -179,6 +179,7 @@ jobs:
           install -m 0755 \
             "$CORE_BIN/owo-ptyd" \
             "$CORE_BIN/owo-authd" \
+            "$CORE_BIN/owo-auth-probe" \
             "$CORE_BIN/owo-hw-broker" \
             "$CORE_BIN/owo-stats" \
             "$CORE_BIN/owo-ssh-bridge" \
@@ -301,6 +302,7 @@ jobs:
             "$STAGE/owo-core/bin/owod" \
             "$STAGE/owo-core/libexec/owo-ptyd" \
             "$STAGE/owo-core/libexec/owo-authd" \
+            "$STAGE/owo-core/libexec/owo-auth-probe" \
             "$STAGE/owo-core/libexec/owo-hw-broker" \
             "$STAGE/owo-core/libexec/owo-stats" \
             "$STAGE/owo-core/libexec/owo-ssh-bridge" \

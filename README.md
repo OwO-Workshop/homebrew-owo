@@ -16,7 +16,7 @@ brew tap OwO-Workshop/owo
 
 ### 1. Boring-by-Default Core (`owo-core`)
 
-Installs the 100% Boring control plane and core daemons (`owo`, `owod`, `owo-ptyd`, `owo-authd`, `owo-hw-broker`, `owo-stats`, `owo-ssh-bridge`) with zero Fun assets and zero companion daemon:
+Installs the 100% Boring control plane and core daemons (`owo`, `owod`, `owo-ptyd`, `owo-authd` and its `libexec/owo-auth-probe` refresh helper, `owo-hw-broker`, `owo-stats`, `owo-ssh-bridge`) with zero Fun assets and zero companion daemon:
 
 ```bash
 brew install owo-core && owo doctor --fix && owo daemon install

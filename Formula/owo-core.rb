@@ -16,6 +16,7 @@ class OwoCore < Formula
     bin.install "bin/owo", "bin/owod"
     libexec.install "libexec/owo-ptyd",
                     "libexec/owo-authd",
+                    "libexec/owo-auth-probe",
                     "libexec/owo-hw-broker",
                     "libexec/owo-stats",
                     "libexec/owo-ssh-bridge"
@@ -39,6 +40,7 @@ class OwoCore < Formula
     assert_match "owod", shell_output("#{bin}/owod --health")
     assert_predicate libexec/"owo-ptyd", :executable?
     assert_predicate libexec/"owo-authd", :executable?
+    assert_predicate libexec/"owo-auth-probe", :executable?
     assert_predicate libexec/"owo-hw-broker", :executable?
     assert_predicate libexec/"owo-stats", :executable?
     assert_predicate libexec/"owo-ssh-bridge", :executable?

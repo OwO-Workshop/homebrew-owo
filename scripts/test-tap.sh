@@ -49,6 +49,7 @@ REQUIRED_FILES=(
   "scripts/lint-entitlements.sh"
   "scripts/release.py"
   "scripts/test-release.py"
+  "scripts/test-core-install.rb"
   "scripts/cutover-verify.sh"
   "docs/cutover-checklist.md"
   ".github/workflows/release.yml"
@@ -79,6 +80,7 @@ expect_ok "python3 json.tool db-versions.json" python3 -m json.tool db-versions.
 expect_ok "YAML parse .github/workflows/release.yml" \
   ruby -ryaml -e 'YAML.safe_load(File.read(".github/workflows/release.yml"))'
 
+expect_ok "offline Core formula installs the refresh helper beside owo-authd" ruby scripts/test-core-install.rb
 expect_ok "offline release tag and checksum fixtures" python3 scripts/test-release.py
 
 # Validate db-versions.json strictly matches owo_cli::lifecycle::read_db_versions_file expectations.
@@ -142,7 +144,7 @@ macros = open("Casks/owo-macros.rb", encoding="utf-8").read()
 workflow = open(".github/workflows/release.yml", encoding="utf-8").read()
 
 # owo-core: 100% Boring base, real core binaries, share/owo paths, no conflicting service block, zero buddy references.
-for token in ("owo", "owod", "owo-ptyd", "owo-authd", "owo-hw-broker", "owo-stats", "owo-ssh-bridge"):
+for token in ("owo", "owod", "owo-ptyd", "owo-authd", "owo-auth-probe", "owo-hw-broker", "owo-stats", "owo-ssh-bridge"):
     assert token in core, f"Formula/owo-core.rb missing expected binary '{token}'"
 assert 'share/"owo/components"' in core, 'Formula/owo-core.rb must install manifests to share/"owo/components"'
 assert 'share/"owo/fonts"' in core, 'Formula/owo-core.rb must install fonts to share/"owo/fonts"'
@@ -182,6 +184,8 @@ for token in (
     "actions/upload-artifact@",
     "actions/download-artifact@",
     "--verify-tag",
+    '"$CORE_BIN/owo-auth-probe"',
+    '"$STAGE/owo-core/libexec/owo-auth-probe"',
     "codesign",
     "notarytool",
     "stapler",
