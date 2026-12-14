@@ -72,3 +72,12 @@ brew untap OwO-Workshop/owo
 ```
 
 To also remove per-app local state and preferences for casks, pass `--zap` to `brew uninstall --cask`.
+
+### Pinning a release candidate
+
+1. Use a matching numeric tag such as `v2.0.0` on the tap, Core, Speak and Macros. Missing source tags stop the build. Dispatching the workflow also requires the existing tap tag.
+2. Download the signed candidate from the build run. Check its provenance, notarization and `SHA256SUMS.txt`. The publish job rejects provisional or mismatched tap pins.
+3. In a tap PR, update both formulas and all three casks to the candidate version, URLs and verified SHA-256 values. Remove the pending markers. From the tap root, run `python3 scripts/release.py verify 2.0.0 <candidate-directory>` with the release version and extracted directory.
+4. After the pin PR lands, rerun only the failed **publish** job in the same run. It reads the reviewed definitions on main and checks the original candidate bytes before creating the release. A new signing or notarization pass can change the bytes and requires a fresh pin review.
+
+Run `python3 scripts/test-release.py` to exercise the gate entirely offline.
