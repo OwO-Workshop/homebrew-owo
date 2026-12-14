@@ -3,8 +3,8 @@
 # 100% Boring base control plane and core daemons for The OwO Line v2.
 class OwoCore < Formula
   desc "100% Boring Apple Silicon control plane and core daemons for The OwO Line v2"
-  homepage "https://github.com/OwO-Workshop/owo-core-v2"
-  url "https://github.com/OwO-Workshop/homebrew-owo-v2/releases/download/v2.0.0/owo-core-2.0.0-aarch64-apple-darwin.tar.gz"
+  homepage "https://github.com/OwO-Workshop/owo-core"
+  url "https://github.com/OwO-Workshop/homebrew-owo/releases/download/v2.0.0/owo-core-2.0.0-aarch64-apple-darwin.tar.gz"
   # shortcut: pending v2.0.0 tarball publish, replace with SHA256SUMS.txt digest on first release tag
   sha256 "977cd2ff75fdce2de0bce2b9be6b84d03f3fc0e0d982012eea87cc74d4d0d03e"
   license "Apache-2.0"

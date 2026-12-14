@@ -1,3 +1,74 @@
-# homebrew-owo-v2
+# homebrew-owo
 
-Homebrew tap for The OwO Line v2 (`owo-core`, optional `owo-buddy`, `owo-mux`, `owo-speak`, `owo-macros`) on Apple Silicon (`aarch64-apple-darwin`).
+Official Homebrew tap for **The OwO Line** (`OwO-Workshop/owo`) on Apple Silicon macOS.
+
+## Requirements
+
+- **Hardware:** Apple Silicon (`aarch64-apple-darwin` / `arm64`)
+- **OS:** macOS Sequoia (15) or newer
+- **Package manager:** Homebrew (`brew`)
+
+## Quick Start
+
+```bash
+brew tap OwO-Workshop/owo
+```
+
+### 1. Boring-by-Default Core (`owo-core`)
+
+Installs the 100% Boring control plane and core daemons (`owo`, `owod`, `owo-ptyd`, `owo-authd`, `owo-hw-broker`, `owo-stats`, `owo-ssh-bridge`) with zero Fun assets and zero companion daemon:
+
+```bash
+brew install owo-core && owo doctor --fix && owo daemon install
+```
+
+State lives under `~/.owo/` (mode `0700`) with `0600` SQLite databases, sockets (`owod.sock`), and keys.
+
+### 2. Desktop Apps (Casks)
+
+Install the native Apple Silicon desktop apps:
+
+```bash
+brew install --cask owo-mux owo-speak owo-macros
+```
+
+| Cask | App | Source Repository |
+| --- | --- | --- |
+| `owo-mux` | `OwO Mux.app` — 120Hz terminal multiplexer & control-plane shell | [`OwO-Workshop/owo-core`](https://github.com/OwO-Workshop/owo-core) |
+| `owo-speak` | `OwO Speak.app` — local voice dictation & meeting transcription | [`OwO-Workshop/owo-speak`](https://github.com/OwO-Workshop/owo-speak) |
+| `owo-macros` | `OwO Macros.app` — global hotkey & hardware input macro router | [`OwO-Workshop/owo-macros`](https://github.com/OwO-Workshop/owo-macros) |
+
+### 3. Optional Fun Companion (`owo-buddy`)
+
+Strictly optional Option A Fun plugin (`owo-buddyd` + default sprite packs, plus optional local Metal LLM chat with a user-supplied Qwen2.5-1.5B GGUF model). Does not modify `owo-core` binaries and self-exits to `0 MB` RAM when `display.mode = "boring"`:
+
+```bash
+brew install owo-buddy
+```
+
+## Security & Architecture Guarantees
+
+- **Zero-Network Zone B1:** Every release binary and `.app` bundle (except the explicit Zone B2 `owo-ssh-bridge`) ships with Hardened Runtime, zero network entitlements (`com.apple.security.network.client` / `server`), and zero debug/JIT relaxations — enforced in CI by `scripts/lint-entitlements.sh`.
+- **Signed, Notarized & Attested:** Release archives are Developer ID signed, Apple notarized/stapled, checksum-pinned (`SHA256SUMS.txt`), and accompanied by keyless SLSA `.sigstore.json` provenance bundles.
+- **Hardware Status:** `OwO-Workshop/owo-hardware` is paused post-MVP and is not distributed in this tap.
+
+## Upgrade & Uninstall
+
+### Upgrade
+
+```bash
+brew update
+brew upgrade owo-core owo-buddy
+brew upgrade --cask owo-mux owo-speak owo-macros
+```
+
+### Uninstall
+
+```bash
+owo daemon stop || true
+brew uninstall --cask owo-mux owo-speak owo-macros
+brew uninstall owo-buddy owo-core
+brew untap OwO-Workshop/owo
+```
+
+To also remove per-app local state and preferences for casks, pass `--zap` to `brew uninstall --cask`.
