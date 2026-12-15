@@ -8,7 +8,19 @@ Official Homebrew tap for **The OwO Line** (`OwO-Workshop/owo`) on Apple Silicon
 - **OS:** macOS Sequoia (15) or newer
 - **Package manager:** Homebrew (`brew`)
 
-## Quick Start
+## Check availability before installing
+
+**The v2.0.0 packages are pending publication.** Adding this tap registers the definitions. Downloads return 404 until the signed archives appear in [Releases](https://github.com/OwO-Workshop/homebrew-owo/releases). Check the release page or use GitHub CLI.
+
+```bash
+gh release view v2.0.0 --repo OwO-Workshop/homebrew-owo --json assets --jq '.assets[].name'
+```
+
+Wait for the Core tarball, the Mux, Speak and Macros ZIPs, and `SHA256SUMS.txt`. If the tag is missing or any of those files are absent, stop here. Maintainers must [verify and pin the candidate](#pinning-a-release-candidate) before publishing.
+
+## Install after publication
+
+Run each code block separately. The tap command takes only the tap name. If combining commands on one line, join them with `&&` so the shell runs each step only after the previous step succeeds.
 
 ```bash
 brew tap OwO-Workshop/owo

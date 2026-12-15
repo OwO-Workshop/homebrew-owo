@@ -5,8 +5,7 @@ cask "owo-speak" do
   # shortcut: pending v2.0.0 zip publish, replace with SHA256SUMS.txt digest on first release tag
   sha256 "f7c53f71fc4db94ddd839d8cba92edb8a21d23a52e7087534ebbdabeff106c5d"
 
-  url "https://github.com/OwO-Workshop/homebrew-owo/releases/download/v#{version}/OwO-Speak-#{version}-aarch64-apple-darwin.zip",
-      verified: "github.com/OwO-Workshop/homebrew-owo/"
+  url "https://github.com/OwO-Workshop/homebrew-owo/releases/download/v#{version}/OwO-Speak-#{version}-aarch64-apple-darwin.zip"
   name "OwO Speak"
   desc "Local Apple Silicon voice dictation and meeting transcription over owod"
   homepage "https://github.com/OwO-Workshop/owo-speak"
