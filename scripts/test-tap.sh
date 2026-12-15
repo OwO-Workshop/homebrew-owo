@@ -161,6 +161,8 @@ for token in ("owo-buddyd", "owo-core", "owo-buddy.json"):
     assert token in buddy, f"Formula/owo-buddy.rb missing '{token}'"
 
 # Casks: real .app bundles, arm64, prefix-relative owo-component.json, zero buddy requirement on mux.
+for name, cask in (("mux", mux), ("speak", speak), ("macros", macros)):
+    assert "verified:" not in cask, f"Casks/owo-{name}.rb must use Homebrew default URL verification"
 assert 'app "OwO Mux.app"' in mux, "Casks/owo-mux.rb must install OwO Mux.app"
 assert "owo-buddy" not in mux, "Casks/owo-mux.rb must not depend on owo-buddy"
 assert "owo-component.json" in mux, "Casks/owo-mux.rb must document/verify owo-component.json"
