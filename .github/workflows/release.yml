@@ -105,6 +105,23 @@ jobs:
       - name: Install cosign for keyless SLSA .sigstore.json bundles
         uses: sigstore/cosign-installer@v3
 
+      - name: Cache libghostty-vt v1.1.0
+        uses: actions/cache@v4
+        with:
+          path: ~/.owo/cache/libghostty-vt/1.1.0
+          key: libghostty-vt-${{ runner.os }}-${{ hashFiles('src/owo-core/scripts/fetch-libghostty-vt.sh') }}
+
+      - name: Stage libghostty-vt v1.1.0
+        working-directory: src/owo-core
+        run: |
+          set -euo pipefail
+          if [ -f scripts/fetch-libghostty-vt.sh ]; then
+            bash scripts/fetch-libghostty-vt.sh
+          elif [ -d crates/owo-ghostty-vt ]; then
+            echo "Error: crates/owo-ghostty-vt requires scripts/fetch-libghostty-vt.sh, which is missing" >&2
+            exit 1
+          fi
+
       - name: Build owo-core release binaries (ADR-0002 remapped paths)
         working-directory: src/owo-core
         env:

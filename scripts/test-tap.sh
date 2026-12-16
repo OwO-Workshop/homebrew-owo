@@ -206,6 +206,7 @@ for token in (
     "APPLE_NOTARY_ISSUER_ID",
     "--output-format json",
     '"Accepted"',
+    "scripts/fetch-libghostty-vt.sh",
 ):
     assert token in workflow, f".github/workflows/release.yml missing '{token}'"
 assert workflow.index("python3 scripts/release.py verify") < workflow.index("gh release create")
@@ -221,6 +222,9 @@ for legacy in (
     assert legacy not in workflow, f".github/workflows/release.yml must not reference legacy slug '{legacy}'"
 assert workflow.index("Import Apple Developer ID signing certificate") < workflow.index("build-release-app.sh"), (
     ".github/workflows/release.yml must import Developer ID cert before build-release-app.sh"
+)
+assert workflow.index("bash scripts/fetch-libghostty-vt.sh") < workflow.index("cargo build --workspace --release --locked"), (
+    ".github/workflows/release.yml must stage libghostty-vt via scripts/fetch-libghostty-vt.sh before cargo build"
 )
 PY
 then
