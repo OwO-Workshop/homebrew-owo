@@ -7,7 +7,8 @@ import re
 import subprocess
 
 BASE = "https://github.com/OwO-Workshop/homebrew-owo/releases/download"
-PACKAGES = ("core", "buddy", "mux", "speak", "macros")
+FORMULAS = ("core", "buddy")
+CASKS = ("mux", "buddy", "speak", "macros")
 
 
 def checkout(version, url, dest):
@@ -35,13 +36,14 @@ def field(text, name):
 
 def verify(version, out):
     expected = {"db-versions.json": digest(Path("db-versions.json"))}
-    for name in PACKAGES:
-        if name in ("core", "buddy"):
-            rb = Path(f"Formula/owo-{name}.rb")
-            filename = f"owo-{name}-{version}-aarch64-apple-darwin.tar.gz"
-        else:
-            rb = Path(f"Casks/owo-{name}.rb")
-            filename = f"OwO-{name.title()}-{version}-aarch64-apple-darwin.zip"
+    targets = [
+        (Path(f"Formula/owo-{name}.rb"), f"owo-{name}-{version}-aarch64-apple-darwin.tar.gz")
+        for name in FORMULAS
+    ] + [
+        (Path(f"Casks/owo-{name}.rb"), f"OwO-{name.title()}-{version}-aarch64-apple-darwin.zip")
+        for name in CASKS
+    ]
+    for rb, filename in targets:
         text = rb.read_text()
         if rb.parent.name == "Casks" and field(text, "version") != version:
             raise ValueError(f"{rb}: incorrect version")
@@ -58,14 +60,14 @@ def verify(version, out):
     if {p.name for p in out.iterdir()} != required or any(
         not p.is_file() or p.is_symlink() for p in out.iterdir()
     ):
-        raise ValueError("expected exactly five archives, db-versions.json, checksums and their Sigstore bundles")
+        raise ValueError("expected exactly six archives, db-versions.json, checksums and their Sigstore bundles")
     checksums = (out / "SHA256SUMS.txt").read_text().splitlines()
     if sorted(checksums) != sorted(f"{pin}  {file}" for file, pin in expected.items()):
-        raise ValueError("SHA256SUMS.txt must exactly match all five tap pins and db-versions.json")
+        raise ValueError("SHA256SUMS.txt must exactly match all six tap pins and db-versions.json")
     for file, pin in expected.items():
         if digest(out / file) != pin:
             raise ValueError(f"{file}: bytes differ from SHA256SUMS.txt")
-    print(f"Verified five tap pins and db-versions.json for v{version}")
+    print(f"Verified six tap pins and db-versions.json for v{version}")
 
 
 if __name__ == "__main__":

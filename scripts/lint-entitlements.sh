@@ -11,6 +11,8 @@ db-versions.json rollback schema validity.
 
 Options:
   --artifacts <dir>     Inspect built Mach-O binaries, .app bundles, plists, and manifests under <dir>
+  --team-id <id>        Require matching 10-char Apple TeamIdentifier & DR subject.OU (or set OWO_TEAM_ID)
+  --allow-adhoc         Allow ad-hoc TeamIdentifier=not set in cert-less fixture tests (still checks HR 0x10000, ID, DR)
   --plist <file>        Validate a single .entitlements or .plist file against Zone B1 policy
   --scan-dir <dir>      Scan text files under <dir> for ADR-0002 path leaks (instead of repo-wide check)
   --db-versions <file>  Validate a specific db-versions.json file
@@ -37,6 +39,8 @@ ARTIFACTS_DIR=""
 PLIST_FILE=""
 SCAN_DIR=""
 DB_VERSIONS_FILE=""
+EXPECTED_TEAM_ID="${OWO_TEAM_ID:-}"
+ALLOW_ADHOC=0
 MODE="repo"
 
 while [ $# -gt 0 ]; do
@@ -46,6 +50,15 @@ while [ $# -gt 0 ]; do
       ARTIFACTS_DIR="$2"
       MODE="targeted"
       shift 2
+      ;;
+    --team-id)
+      [ $# -ge 2 ] || die "--team-id requires a 10-character Apple Team ID" "missing value after --team-id." "pass --team-id <TEAM_ID>."
+      EXPECTED_TEAM_ID="$2"
+      shift 2
+      ;;
+    --allow-adhoc)
+      ALLOW_ADHOC=1
+      shift
       ;;
     --plist)
       [ $# -ge 2 ] || die "--plist requires a file argument" "missing value after --plist." "pass --plist <file>."
@@ -75,6 +88,10 @@ while [ $# -gt 0 ]; do
       ;;
   esac
 done
+
+if [ -n "$EXPECTED_TEAM_ID" ] && [[ ! "$EXPECTED_TEAM_ID" =~ ^[A-Z0-9]{10}$ ]]; then
+  die "invalid Apple Team ID '$EXPECTED_TEAM_ID'" "expected 10 uppercase alphanumeric characters." "pass a valid 10-character Apple Team ID via --team-id or OWO_TEAM_ID."
+fi
 
 command -v python3 >/dev/null 2>&1 || die "python3 not found" "python3 is required for plist and schema verification." "install python3 and ensure it is on PATH."
 
@@ -367,20 +384,171 @@ mux_path = os.path.join(root, "Casks", "owo-mux.rb")
 
 if os.path.isfile(core_path):
     core_text = open(core_path, "r", encoding="utf-8").read()
-    for forbidden in ("owo-buddy", "owo-buddyd", "buddy.db", "spec/buddies"):
+    for forbidden in ("owo-buddy", "owo-buddyd", "buddy.db", "spec/buddies", "packs/biomes", "OwO Buddy.app"):
         if forbidden in core_text:
             print(f"Error: Option A violation in Formula/owo-core.rb ('{forbidden}')", file=sys.stderr)
             print("Cause: owo-core must ship 100% Boring with zero Fun assets or buddy daemon dependencies.", file=sys.stderr)
-            print("Fix: move buddy binaries and packs to Formula/owo-buddy.rb.", file=sys.stderr)
+            print("Fix: move buddy binaries and packs to Formula/owo-buddy.rb or Casks/owo-buddy.rb.", file=sys.stderr)
             sys.exit(1)
 
 if os.path.isfile(mux_path):
     mux_text = open(mux_path, "r", encoding="utf-8").read()
-    if "owo-buddy" in mux_text:
-        print("Error: Option A violation in Casks/owo-mux.rb ('owo-buddy')", file=sys.stderr)
-        print("Cause: OwO Mux must never require owo-buddy.", file=sys.stderr)
-        print("Fix: remove owo-buddy references from Casks/owo-mux.rb.", file=sys.stderr)
-        sys.exit(1)
+    for forbidden in ("owo-buddy", "OwO Buddy.app", "packs/biomes"):
+        if forbidden in mux_text:
+            print(f"Error: Option A violation in Casks/owo-mux.rb ('{forbidden}')", file=sys.stderr)
+            print("Cause: OwO Mux must never require owo-buddy or Fun biome packs.", file=sys.stderr)
+            print("Fix: remove Fun/buddy references from Casks/owo-mux.rb.", file=sys.stderr)
+            sys.exit(1)
+PY
+}
+
+# Verify Hardened Runtime (0x10000), canonical Identifier, non-adhoc TeamIdentifier,
+# and unified Dev<->Prod anchor apple generic Designated Requirement on a signed Mach-O binary.
+check_codesign_metadata() {
+  local bin_path="$1"
+  local allow_adhoc="$2"
+  local expected_team="$3"
+
+  python3 - "$bin_path" "$allow_adhoc" "$expected_team" <<'PY'
+import re
+import subprocess
+import sys
+
+bin_path, allow_adhoc_arg, expected_team = sys.argv[1], sys.argv[2], sys.argv[3]
+allow_adhoc = allow_adhoc_arg == "1"
+
+def fail(err, cause, fix):
+    print(f"Error: {err}", file=sys.stderr)
+    print(f"Cause: {cause}", file=sys.stderr)
+    print(f"Fix: {fix}", file=sys.stderr)
+    sys.exit(1)
+
+dv = subprocess.run(["codesign", "-dv", bin_path], capture_output=True, text=True)
+if dv.returncode != 0:
+    fail(
+        f"unsigned or invalid code signature on '{bin_path}'",
+        f"codesign -dv exited with status {dv.returncode}: {dv.stderr.strip() or dv.stdout.strip()}",
+        "sign every release binary with Developer ID, --sign before --options runtime --timestamp, canonical -i, and unified -r DR.",
+    )
+
+meta = (dv.stderr or "") + "\n" + (dv.stdout or "")
+
+ident_match = re.search(r"^Identifier=(.+)$", meta, re.M)
+if not ident_match:
+    fail(
+        f"missing code signing Identifier on '{bin_path}'",
+        "codesign -dv output did not contain an Identifier= line.",
+        "re-sign with explicit --identifier dev.owo.* or dev.owo-workshop.*.",
+    )
+ident = ident_match.group(1).strip()
+if not re.fullmatch(r"(dev\.owo\.|dev\.owo-workshop\.)[A-Za-z0-9._-]+", ident):
+    fail(
+        f"non-canonical code signing Identifier '{ident}' on '{bin_path}'",
+        "release artifacts must carry canonical dev.owo.* or dev.owo-workshop.* identifiers.",
+        "pass --identifier dev.owo.<name> (or dev.owo-workshop.<name>) to codesign.",
+    )
+
+flags_match = re.search(r"flags=0x([0-9a-fA-F]+)", meta)
+if not flags_match:
+    fail(
+        f"missing CodeDirectory flags on '{bin_path}'",
+        "codesign -dv output did not include a CodeDirectory flags=0x... field.",
+        "re-sign with --sign before --options runtime --timestamp.",
+    )
+flags = int(flags_match.group(1), 16)
+if (flags & 0x10000) == 0:
+    fail(
+        f"Hardened Runtime (0x10000) missing on '{bin_path}'",
+        f"CodeDirectory flags=0x{flags:x} does not have the 0x10000 runtime bit set.",
+        "place --sign BEFORE --options runtime --timestamp on every codesign call.",
+    )
+
+team_match = re.search(r"^TeamIdentifier=(.+)$", meta, re.M)
+team_id = team_match.group(1).strip() if team_match else ""
+sig_match = re.search(r"^Signature=(.+)$", meta, re.M)
+sig_kind = sig_match.group(1).strip() if sig_match else ""
+
+if not allow_adhoc:
+    if (flags & 0x2) != 0 or sig_kind == "adhoc":
+        fail(
+            f"ad-hoc code signature rejected on release artifact '{bin_path}'",
+            f"flags=0x{flags:x} / Signature={sig_kind or 'unknown'} indicates ad-hoc signing.",
+            "sign release artifacts with an Apple Developer ID Application certificate.",
+        )
+    if not re.fullmatch(r"[A-Z0-9]{10}", team_id):
+        fail(
+            f"non-release TeamIdentifier '{team_id or 'missing'}' on '{bin_path}'",
+            "release artifacts require a valid 10-character Apple TeamIdentifier (not 'not set').",
+            "sign with Developer ID Application belonging to the OwO Apple Team ID.",
+        )
+    if expected_team and team_id != expected_team:
+        fail(
+            f"TeamIdentifier mismatch on '{bin_path}'",
+            f"expected TeamIdentifier={expected_team}, got '{team_id}'.",
+            "sign all release artifacts with the same Apple Developer ID Team.",
+        )
+
+dr = subprocess.run(["codesign", "-d", "-r", "-", bin_path], capture_output=True, text=True)
+if dr.returncode != 0:
+    fail(
+        f"failed to read Designated Requirement on '{bin_path}'",
+        f"codesign -d -r - exited with status {dr.returncode}: {dr.stderr.strip()}",
+        "re-sign with the unified Dev<->Prod --requirements (-r) template.",
+    )
+dr_text = dr.stdout or ""
+if "designated =>" not in dr_text:
+    fail(
+        f"missing Designated Requirement on '{bin_path}'",
+        "codesign -d -r - output did not contain a 'designated =>' clause.",
+        "pass --requirements '=designated => ...' binding anchor apple generic and subject.OU.",
+    )
+if f'identifier "{ident}"' not in dr_text:
+    fail(
+        f"Designated Requirement identifier mismatch on '{bin_path}'",
+        f"DR does not bind identifier \"{ident}\": {dr_text.strip()}",
+        "pass the same canonical identifier to both --identifier and --requirements.",
+    )
+if "anchor apple generic" not in dr_text:
+    fail(
+        f"Designated Requirement missing 'anchor apple generic' on '{bin_path}'",
+        f"DR output: {dr_text.strip()}",
+        "stamp the unified Dev<->Prod DR binding anchor apple generic and certificate leaf[subject.OU].",
+    )
+
+required_oids = (
+    ("Developer ID CA", "1.2.840.113635.100.6.2.6"),
+    ("Developer ID Application", "1.2.840.113635.100.6.1.13"),
+    ("Apple WWDR CA", "1.2.840.113635.100.6.2.1"),
+    ("Apple Development", "1.2.840.113635.100.6.1.2"),
+)
+missing_oids = [f"{name} ({oid})" for name, oid in required_oids if oid not in dr_text]
+if missing_oids:
+    fail(
+        f"Designated Requirement missing unified Dev<->Prod OID(s) on '{bin_path}'",
+        f"missing {', '.join(missing_oids)} in DR: {dr_text.strip()}",
+        "include both Developer ID (6.2.6/6.1.13) and Apple Development (6.2.1/6.1.2) OIDs in -r DR.",
+    )
+
+ou_match = re.search(r'certificate leaf\[subject\.OU\]\s*=\s*"?([A-Z0-9]{10})"?', dr_text)
+if not ou_match:
+    fail(
+        f"Designated Requirement missing certificate leaf[subject.OU] Team ID on '{bin_path}'",
+        f"DR output: {dr_text.strip()}",
+        "bind certificate leaf[subject.OU] = \"<TEAM_ID>\" in --requirements.",
+    )
+dr_ou = ou_match.group(1)
+if not allow_adhoc and dr_ou != team_id:
+    fail(
+        f"Designated Requirement subject.OU mismatch on '{bin_path}'",
+        f"DR binds subject.OU={dr_ou} but binary TeamIdentifier={team_id}.",
+        "use the signing certificate's exact Team ID in --requirements.",
+    )
+if expected_team and dr_ou != expected_team:
+    fail(
+        f"Designated Requirement subject.OU does not match expected Team ID on '{bin_path}'",
+        f"DR binds subject.OU={dr_ou}, expected {expected_team}.",
+        "stamp --requirements with APPLE_TEAM_ID / OWO_TEAM_ID.",
+    )
 PY
 }
 
@@ -448,6 +616,8 @@ PY
         ;;
     esac
 
+    check_codesign_metadata "$bin_path" "$ALLOW_ADHOC" "$EXPECTED_TEAM_ID"
+
     : > "$TMP_ENT"
     set +e
     codesign -d --entitlements - --xml "$bin_path" >"$TMP_ENT" 2>/dev/null
@@ -455,11 +625,7 @@ PY
     set -e
 
     if [ "$rc" -ne 0 ]; then
-      # Unsigned binaries carry no entitlements; fail closed only if codesign itself errors on a signed binary.
-      if codesign -dv "$bin_path" >/dev/null 2>&1; then
-        die "failed to extract entitlements from signed binary '$bin_path'" "codesign -d --entitlements - --xml exited with status $rc." "verify the binary signature with codesign --verify --strict."
-      fi
-      : > "$TMP_ENT"
+      die "failed to extract entitlements from signed binary '$bin_path'" "codesign -d --entitlements - --xml exited with status $rc." "verify the binary signature with codesign --verify --strict."
     fi
 
     if [ -s "$TMP_ENT" ] || [ "$zone" = "B1_SYSX" ]; then
@@ -468,7 +634,7 @@ PY
     inspected=$((inspected + 1))
   done < <(find "$dir" -type f -print0)
 
-  echo "Inspected $inspected Mach-O binary/bundle executable(s) under $dir (0 entitlement violations)."
+  echo "Inspected $inspected Mach-O binary/bundle executable(s) under $dir (0 signature/entitlement violations)."
 }
 
 if [ "$MODE" = "targeted" ]; then

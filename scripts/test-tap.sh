@@ -43,6 +43,7 @@ REQUIRED_FILES=(
   "Formula/owo-core.rb"
   "Formula/owo-buddy.rb"
   "Casks/owo-mux.rb"
+  "Casks/owo-buddy.rb"
   "Casks/owo-speak.rb"
   "Casks/owo-macros.rb"
   "db-versions.json"
@@ -50,6 +51,7 @@ REQUIRED_FILES=(
   "scripts/release.py"
   "scripts/test-release.py"
   "scripts/test-core-install.rb"
+  "scripts/test-buddy-install.rb"
   "scripts/cutover-verify.sh"
   "docs/cutover-checklist.md"
   ".github/workflows/release.yml"
@@ -69,7 +71,7 @@ if [ "$FAIL" -gt 0 ]; then
 fi
 
 expect_ok "ruby -c on Formula/ and Casks/" \
-  ruby -c Formula/owo-core.rb Formula/owo-buddy.rb Casks/owo-mux.rb Casks/owo-speak.rb Casks/owo-macros.rb
+  ruby -c Formula/owo-core.rb Formula/owo-buddy.rb Casks/owo-mux.rb Casks/owo-buddy.rb Casks/owo-speak.rb Casks/owo-macros.rb
 
 expect_ok "bash -n on scripts" \
   bash -n scripts/lint-entitlements.sh scripts/cutover-verify.sh scripts/test-tap.sh
@@ -81,6 +83,7 @@ expect_ok "YAML parse .github/workflows/release.yml" \
   ruby -ryaml -e 'YAML.safe_load(File.read(".github/workflows/release.yml"))'
 
 expect_ok "offline Core formula installs the refresh helper beside owo-authd" ruby scripts/test-core-install.rb
+expect_ok "offline Buddy formula installs daemon, manifest, buddies, and all 10 biome packs" ruby scripts/test-buddy-install.rb
 expect_ok "offline release tag and checksum fixtures" python3 scripts/test-release.py
 
 # Validate db-versions.json strictly matches owo_cli::lifecycle::read_db_versions_file expectations.
@@ -139,6 +142,7 @@ if python3 - <<'PY'
 core = open("Formula/owo-core.rb", encoding="utf-8").read()
 buddy = open("Formula/owo-buddy.rb", encoding="utf-8").read()
 mux = open("Casks/owo-mux.rb", encoding="utf-8").read()
+buddy_cask = open("Casks/owo-buddy.rb", encoding="utf-8").read()
 speak = open("Casks/owo-speak.rb", encoding="utf-8").read()
 macros = open("Casks/owo-macros.rb", encoding="utf-8").read()
 workflow = open(".github/workflows/release.yml", encoding="utf-8").read()
@@ -152,21 +156,40 @@ assert 'pkgshare/"components"' not in core, 'Formula/owo-core.rb must not instal
 assert 'pkgshare/"fonts"' not in core, 'Formula/owo-core.rb must not install fonts to pkgshare/"fonts"'
 assert "service do" not in core, "Formula/owo-core.rb must not define a conflicting non-socket-activated service block"
 assert "brew services" not in core, "Formula/owo-core.rb caveats must not instruct brew services"
-assert "owo doctor --fix && owo daemon install" in core, "Formula/owo-core.rb caveats must align with owo doctor --fix && owo daemon install"
-for forbidden in ("owo-buddy", "owo-buddyd", "buddy.db", "spec/buddies"):
+assert "owo activate --from-homebrew && owo doctor --fix && owo daemon install" in core, (
+    "Formula/owo-core.rb caveats must align with single-authority owo activate --from-homebrew && owo doctor --fix && owo daemon install"
+)
+for forbidden in ("owo-buddy", "owo-buddyd", "buddy.db", "spec/buddies", "packs/biomes", "OwO Buddy.app"):
     assert forbidden not in core, f"Formula/owo-core.rb must not reference '{forbidden}'"
 
-# owo-buddy: optional Fun plugin, depends on owo-core, ships owo-buddyd.
-for token in ("owo-buddyd", "owo-core", "owo-buddy.json"):
+# owo-buddy: optional Fun plugin, depends on owo-core, ships owo-buddyd + 10 biome packs, single-authority caveats.
+for token in (
+    "owo-buddyd",
+    "owo-core",
+    "owo-buddy.json",
+    'pkgshare/"packs/biomes"',
+    "owo activate --from-homebrew",
+    "owo doctor --fix",
+    "brew install --cask owo-workshop/owo/owo-buddy",
+):
     assert token in buddy, f"Formula/owo-buddy.rb missing '{token}'"
+assert "~/.owo/global/components/owo-buddy.json" not in buddy, (
+    "Formula/owo-buddy.rb caveats must not instruct manual copy into ~/.owo/global/components/owo-buddy.json"
+)
 
 # Casks: real .app bundles, arm64, prefix-relative owo-component.json, zero buddy requirement on mux.
-for name, cask in (("mux", mux), ("speak", speak), ("macros", macros)):
+for name, cask in (("mux", mux), ("buddy", buddy_cask), ("speak", speak), ("macros", macros)):
     assert "verified:" not in cask, f"Casks/owo-{name}.rb must use Homebrew default URL verification"
 assert 'app "OwO Mux.app"' in mux, "Casks/owo-mux.rb must install OwO Mux.app"
-assert "owo-buddy" not in mux, "Casks/owo-mux.rb must not depend on owo-buddy"
+for forbidden in ("owo-buddy", "OwO Buddy.app", "packs/biomes"):
+    assert forbidden not in mux, f"Casks/owo-mux.rb must not reference '{forbidden}'"
 assert "owo-component.json" in mux, "Casks/owo-mux.rb must document/verify owo-component.json"
 assert "arch: :arm64" in mux, "Casks/owo-mux.rb must pin arm64"
+
+assert 'app "OwO Buddy.app"' in buddy_cask, "Casks/owo-buddy.rb must install OwO Buddy.app"
+assert 'uninstall quit: "dev.owo.buddy"' in buddy_cask, "Casks/owo-buddy.rb must quit OwO Buddy on uninstall/upgrade"
+assert "owo-component.json" in buddy_cask, "Casks/owo-buddy.rb must reference owo-component.json"
+assert "arch: :arm64" in buddy_cask, "Casks/owo-buddy.rb must pin arm64"
 
 assert 'app "OwO Speak.app"' in speak, "Casks/owo-speak.rb must install OwO Speak.app"
 assert 'uninstall quit: "dev.owo-workshop.owo-speak"' in speak, "Casks/owo-speak.rb must quit OwO Speak on uninstall/upgrade"
@@ -187,7 +210,7 @@ for token in (
     "actions/download-artifact@",
     "--verify-tag",
     '"$CORE_BIN/owo-auth-probe"',
-    '"$STAGE/owo-core/libexec/owo-auth-probe"',
+    '"$STAGE/owo-core/libexec/owo-auth-probe:dev.owo.auth-probe"',
     "codesign",
     "notarytool",
     "stapler",
@@ -198,6 +221,19 @@ for token in (
     "attestations: write",
     "OWO_TEAM_ID:",
     "package-mux-app.sh",
+    "package-buddy-app.sh",
+    "OwO Buddy.app",
+    "OwO-Buddy-${VER}-aarch64-apple-darwin.zip",
+    "share/owo-buddy/packs/biomes",
+    "OwOSpeak-Dev.entitlements",
+    "com.apple.security.device.audio-input",
+    "com.apple.security.device.camera",
+    "anchor apple generic",
+    "1.2.840.113635.100.6.2.6",
+    "1.2.840.113635.100.6.1.13",
+    "1.2.840.113635.100.6.2.1",
+    "1.2.840.113635.100.6.1.2",
+    "certificate leaf[subject.OU]",
     "owo-speak/scripts/bundle-app.sh",
     "owo-macros/scripts/bundle-app.sh",
     "chmod -R go-w",
@@ -207,8 +243,37 @@ for token in (
     "--output-format json",
     '"Accepted"',
     "scripts/fetch-libghostty-vt.sh",
+    "Casks/owo-buddy.rb",
 ):
     assert token in workflow, f".github/workflows/release.yml missing '{token}'"
+
+# Verify all 10 shipped biome packs are staged in release.yml.
+for biome in (
+    "ancient-temple",
+    "christmas",
+    "cozy-studio",
+    "cyber-arcade",
+    "deep-ocean",
+    "enchanted-forest",
+    "fourth-of-july",
+    "halloween",
+    "sakura-shrine",
+    "space",
+):
+    assert biome in workflow, f".github/workflows/release.yml missing shipped biome pack '{biome}'"
+
+# Verify every signing codesign invocation places --sign BEFORE --options runtime.
+for lineno, line in enumerate(workflow.splitlines(), 1):
+    stripped = line.strip()
+    if stripped.startswith("#"):
+        continue
+    if "--options runtime" in stripped and "--sign" in stripped:
+        assert stripped.index("--sign") < stripped.index("--options runtime"), (
+            f".github/workflows/release.yml:{lineno} places --options runtime before --sign: {stripped}"
+        )
+assert "--options runtime --timestamp --sign" not in workflow, (
+    ".github/workflows/release.yml must never place --options runtime before --sign"
+)
 assert workflow.index("python3 scripts/release.py verify") < workflow.index("gh release create")
 assert "owo-hardware" not in workflow, ".github/workflows/release.yml must not clone paused owo-hardware"
 assert "owo-hardware-v2" not in workflow, ".github/workflows/release.yml must not clone unused owo-hardware-v2"
@@ -263,6 +328,7 @@ write_plist "$TMP_DIR/sysx-clean.entitlements" '<key>com.apple.security.app-sand
 write_plist "$TMP_DIR/sysx-no-sandbox.entitlements" '<key>com.apple.security.application-groups</key><array><string>TEAMID0000.dev.owo-workshop.owo-speak</string></array>'
 write_plist "$TMP_DIR/sysx-net.entitlements" '<key>com.apple.security.app-sandbox</key><true/><key>com.apple.security.network.client</key><true/>'
 write_plist "$TMP_DIR/sysx-mic.entitlements" '<key>com.apple.security.app-sandbox</key><true/><key>com.apple.security.device.audio-input</key><true/>'
+write_plist "$TMP_DIR/speak-dev.entitlements" '<key>com.apple.security.device.audio-input</key><true/><key>com.apple.security.device.camera</key><true/>'
 
 expect_ok "lint-entitlements accepts clean plist" \
   bash scripts/lint-entitlements.sh --plist "$TMP_DIR/clean.entitlements"
@@ -287,25 +353,115 @@ expect_fail "lint-entitlements rejects system-extension.install on generic B1 pl
 
 # Real Mach-O codesign tests on macOS.
 if command -v codesign >/dev/null 2>&1 && [ -x /usr/bin/true ]; then
+  TEST_TEAM_ID="ABCDE12345"
+  sign_test_bin() {
+    local target="$1"
+    local ident="$2"
+    shift 2
+    local dr="=designated => identifier \"${ident}\" and anchor apple generic and ((certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.13]) or (certificate 1[field.1.2.840.113635.100.6.2.1] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.2])) and certificate leaf[subject.OU] = \"${TEST_TEAM_ID}\""
+    codesign --force --sign - --options runtime --identifier "$ident" --requirements "$dr" "$@" "$target" >/dev/null 2>&1
+  }
+
   mkdir -p "$TMP_DIR/clean-artifacts" "$TMP_DIR/bad-artifacts" "$TMP_DIR/bad-app/OwO Mux.app/Contents/MacOS"
   cp /usr/bin/true "$TMP_DIR/clean-artifacts/owod"
-  codesign --force --sign - --entitlements "$TMP_DIR/clean.entitlements" "$TMP_DIR/clean-artifacts/owod" >/dev/null 2>&1
-  expect_ok "lint-entitlements accepts clean signed Zone B1 binary" \
+  sign_test_bin "$TMP_DIR/clean-artifacts/owod" "dev.owo.owod" --entitlements "$TMP_DIR/clean.entitlements"
+
+  # Default release mode MUST fail closed on ad-hoc TeamIdentifier=not set.
+  expect_fail "lint-entitlements rejects ad-hoc signed binary in default release mode" \
     bash scripts/lint-entitlements.sh --artifacts "$TMP_DIR/clean-artifacts"
 
+  expect_ok "lint-entitlements accepts clean signed Zone B1 binary with --allow-adhoc" \
+    bash scripts/lint-entitlements.sh --allow-adhoc --artifacts "$TMP_DIR/clean-artifacts"
+
+  # Negative real codesign signature checks (even with --allow-adhoc).
+  mkdir -p "$TMP_DIR/sig-no-hr" "$TMP_DIR/sig-bad-id" "$TMP_DIR/sig-no-dr"
+  cp /usr/bin/true "$TMP_DIR/sig-no-hr/owod"
+  codesign --force --sign - --identifier dev.owo.owod \
+    --requirements "=designated => identifier \"dev.owo.owod\" and anchor apple generic and ((certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.13]) or (certificate 1[field.1.2.840.113635.100.6.2.1] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.2])) and certificate leaf[subject.OU] = \"${TEST_TEAM_ID}\"" \
+    "$TMP_DIR/sig-no-hr/owod" >/dev/null 2>&1
+  expect_fail "lint-entitlements rejects binary without Hardened Runtime (0x10000)" \
+    bash scripts/lint-entitlements.sh --allow-adhoc --artifacts "$TMP_DIR/sig-no-hr"
+
+  cp /usr/bin/true "$TMP_DIR/sig-bad-id/owod"
+  sign_test_bin "$TMP_DIR/sig-bad-id/owod" "com.example.owod"
+  expect_fail "lint-entitlements rejects binary with non-canonical Identifier" \
+    bash scripts/lint-entitlements.sh --allow-adhoc --artifacts "$TMP_DIR/sig-bad-id"
+
+  cp /usr/bin/true "$TMP_DIR/sig-no-dr/owod"
+  codesign --force --sign - --options runtime --identifier dev.owo.owod "$TMP_DIR/sig-no-dr/owod" >/dev/null 2>&1
+  expect_fail "lint-entitlements rejects binary without anchor apple generic DR" \
+    bash scripts/lint-entitlements.sh --allow-adhoc --artifacts "$TMP_DIR/sig-no-dr"
+
+  # Synthetic Developer ID codesign fixture verifying default release mode (no --allow-adhoc).
+  FAKE_CS_DIR="$TMP_DIR/fake-codesign"
+  mkdir -p "$FAKE_CS_DIR" "$TMP_DIR/rel-bin"
+  cp /usr/bin/true "$TMP_DIR/rel-bin/owod"
+  cat > "$FAKE_CS_DIR/codesign" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+case "$*" in
+  *"--entitlements"*)
+    exit 0
+    ;;
+  *"-r -"*)
+    printf '%s\n' "${FAKE_CS_DR:-designated => identifier \"dev.owo.owod\" and anchor apple generic and (certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.13] /* exists */ or certificate 1[field.1.2.840.113635.100.6.2.1] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.2] /* exists */) and certificate leaf[subject.OU] = ABCDE12345}"
+    exit 0
+    ;;
+  *"-dv"*)
+    cat >&2 <<EOF
+Executable=$2
+Identifier=${FAKE_CS_ID:-dev.owo.owod}
+Format=Mach-O thin (arm64)
+CodeDirectory v=20500 size=400 flags=${FAKE_CS_FLAGS:-0x10000(runtime)} hashes=5+2 location=embedded
+Authority=Developer ID Application: OwO Workshop (ABCDE12345)
+TeamIdentifier=${FAKE_CS_TEAM:-ABCDE12345}
+EOF
+    exit 0
+    ;;
+esac
+exit 0
+SH
+  chmod 0755 "$FAKE_CS_DIR/codesign"
+
+  expect_ok "lint-entitlements accepts valid Developer ID binary in default release mode" \
+    env PATH="$FAKE_CS_DIR:$PATH" bash scripts/lint-entitlements.sh --team-id ABCDE12345 --artifacts "$TMP_DIR/rel-bin"
+  expect_fail "lint-entitlements release mode rejects missing Hardened Runtime 0x10000" \
+    env PATH="$FAKE_CS_DIR:$PATH" FAKE_CS_FLAGS="0x0(none)" bash scripts/lint-entitlements.sh --team-id ABCDE12345 --artifacts "$TMP_DIR/rel-bin"
+  expect_fail "lint-entitlements release mode rejects non-canonical Identifier" \
+    env PATH="$FAKE_CS_DIR:$PATH" FAKE_CS_ID="owod" bash scripts/lint-entitlements.sh --team-id ABCDE12345 --artifacts "$TMP_DIR/rel-bin"
+  expect_fail "lint-entitlements release mode rejects TeamIdentifier=not set" \
+    env PATH="$FAKE_CS_DIR:$PATH" FAKE_CS_TEAM="not set" bash scripts/lint-entitlements.sh --team-id ABCDE12345 --artifacts "$TMP_DIR/rel-bin"
+  expect_fail "lint-entitlements release mode rejects mismatched --team-id" \
+    env PATH="$FAKE_CS_DIR:$PATH" FAKE_CS_TEAM="ZZZZZ99999" bash scripts/lint-entitlements.sh --team-id ABCDE12345 --artifacts "$TMP_DIR/rel-bin"
+  expect_fail "lint-entitlements release mode rejects missing anchor apple generic DR" \
+    env PATH="$FAKE_CS_DIR:$PATH" FAKE_CS_DR='designated => identifier "dev.owo.owod"' bash scripts/lint-entitlements.sh --team-id ABCDE12345 --artifacts "$TMP_DIR/rel-bin"
+  expect_fail "lint-entitlements release mode rejects DR with mismatched subject.OU" \
+    env PATH="$FAKE_CS_DIR:$PATH" FAKE_CS_DR='designated => identifier "dev.owo.owod" and anchor apple generic and (certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.13] /* exists */ or certificate 1[field.1.2.840.113635.100.6.2.1] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.2] /* exists */) and certificate leaf[subject.OU] = ZZZZZ99999' \
+    bash scripts/lint-entitlements.sh --team-id ABCDE12345 --artifacts "$TMP_DIR/rel-bin"
+  expect_fail "lint-entitlements release mode rejects non-unified DR missing Apple Development OIDs" \
+    env PATH="$FAKE_CS_DIR:$PATH" FAKE_CS_DR='designated => identifier "dev.owo.owod" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.13] /* exists */ and certificate leaf[subject.OU] = ABCDE12345' \
+    bash scripts/lint-entitlements.sh --team-id ABCDE12345 --artifacts "$TMP_DIR/rel-bin"
+
   cp /usr/bin/true "$TMP_DIR/bad-artifacts/owod"
-  codesign --force --sign - --entitlements "$TMP_DIR/net-client.entitlements" "$TMP_DIR/bad-artifacts/owod" >/dev/null 2>&1
+  sign_test_bin "$TMP_DIR/bad-artifacts/owod" "dev.owo.owod" --entitlements "$TMP_DIR/net-client.entitlements"
   expect_fail "lint-entitlements rejects signed Zone B1 binary with network.client" \
-    bash scripts/lint-entitlements.sh --artifacts "$TMP_DIR/bad-artifacts"
+    bash scripts/lint-entitlements.sh --allow-adhoc --artifacts "$TMP_DIR/bad-artifacts"
 
   chmod 0700 "$TMP_DIR/bad-artifacts/owod"
   expect_fail "lint-entitlements rejects 0700 signed Zone B1 binary with network.client" \
-    bash scripts/lint-entitlements.sh --artifacts "$TMP_DIR/bad-artifacts"
+    bash scripts/lint-entitlements.sh --allow-adhoc --artifacts "$TMP_DIR/bad-artifacts"
 
   cp /usr/bin/true "$TMP_DIR/bad-app/OwO Mux.app/Contents/MacOS/owo-mux"
-  codesign --force --sign - --entitlements "$TMP_DIR/net-server.entitlements" "$TMP_DIR/bad-app/OwO Mux.app/Contents/MacOS/owo-mux" >/dev/null 2>&1
+  sign_test_bin "$TMP_DIR/bad-app/OwO Mux.app/Contents/MacOS/owo-mux" "dev.owo.mux" --entitlements "$TMP_DIR/net-server.entitlements"
   expect_fail "lint-entitlements rejects signed Zone B1 .app bundle with network.server" \
-    bash scripts/lint-entitlements.sh --artifacts "$TMP_DIR/bad-app"
+    bash scripts/lint-entitlements.sh --allow-adhoc --artifacts "$TMP_DIR/bad-app"
+
+  # Positive SwiftPM OwO Speak.app with non-restricted OwOSpeak-Dev.entitlements (audio-input + camera).
+  mkdir -p "$TMP_DIR/speak-dev-ok/OwO Speak.app/Contents/MacOS"
+  cp /usr/bin/true "$TMP_DIR/speak-dev-ok/OwO Speak.app/Contents/MacOS/owo-speak"
+  sign_test_bin "$TMP_DIR/speak-dev-ok/OwO Speak.app/Contents/MacOS/owo-speak" "dev.owo-workshop.owo-speak" --entitlements "$TMP_DIR/speak-dev.entitlements"
+  expect_ok "lint-entitlements accepts SwiftPM B1_SPEAK_HOST with audio-input and camera entitlements" \
+    bash scripts/lint-entitlements.sh --allow-adhoc --artifacts "$TMP_DIR/speak-dev-ok"
 
   # Positive B1_SYSX + B1_SPEAK_HOST + Info.plist/version.plist skip test.
   SYSX_REL="OwO Speak.app/Contents/Library/SystemExtensions/dev.owo-workshop.owo-speak.camera-extension.systemextension"
@@ -319,58 +475,58 @@ if command -v codesign >/dev/null 2>&1 && [ -x /usr/bin/true ]; then
   fi
   cp /usr/bin/true "$TMP_DIR/sysx-ok/OwO Speak.app/Contents/MacOS/owo-speak"
   cp /usr/bin/true "$TMP_DIR/sysx-ok/$SYSX_REL/Contents/MacOS/camera-ext"
-  codesign --force --sign - --entitlements "$TMP_DIR/sysx-install.entitlements" "$TMP_DIR/sysx-ok/OwO Speak.app/Contents/MacOS/owo-speak" >/dev/null 2>&1
-  codesign --force --sign - --entitlements "$TMP_DIR/sysx-clean.entitlements" "$TMP_DIR/sysx-ok/$SYSX_REL/Contents/MacOS/camera-ext" >/dev/null 2>&1
+  sign_test_bin "$TMP_DIR/sysx-ok/OwO Speak.app/Contents/MacOS/owo-speak" "dev.owo-workshop.owo-speak" --entitlements "$TMP_DIR/sysx-install.entitlements"
+  sign_test_bin "$TMP_DIR/sysx-ok/$SYSX_REL/Contents/MacOS/camera-ext" "dev.owo-workshop.owo-speak.camera-extension" --entitlements "$TMP_DIR/sysx-clean.entitlements"
   expect_ok "lint-entitlements accepts sandboxed zero-network B1_SYSX + B1_SPEAK_HOST (skipping Info.plist/version.plist)" \
-    bash scripts/lint-entitlements.sh --artifacts "$TMP_DIR/sysx-ok"
+    bash scripts/lint-entitlements.sh --allow-adhoc --artifacts "$TMP_DIR/sysx-ok"
 
   # Negative B1_SYSX: missing app-sandbox (empty entitlements, 0700 mode, and non-sandboxed dict).
   mkdir -p "$TMP_DIR/sysx-empty/$SYSX_REL/Contents/MacOS"
   cp /usr/bin/true "$TMP_DIR/sysx-empty/$SYSX_REL/Contents/MacOS/camera-ext"
-  codesign --force --sign - "$TMP_DIR/sysx-empty/$SYSX_REL/Contents/MacOS/camera-ext" >/dev/null 2>&1
+  sign_test_bin "$TMP_DIR/sysx-empty/$SYSX_REL/Contents/MacOS/camera-ext" "dev.owo-workshop.owo-speak.camera-extension"
   chmod 0700 "$TMP_DIR/sysx-empty/$SYSX_REL/Contents/MacOS/camera-ext"
   expect_fail "lint-entitlements rejects 0700 B1_SYSX with empty entitlements (missing app-sandbox)" \
-    bash scripts/lint-entitlements.sh --artifacts "$TMP_DIR/sysx-empty"
+    bash scripts/lint-entitlements.sh --allow-adhoc --artifacts "$TMP_DIR/sysx-empty"
 
   mkdir -p "$TMP_DIR/sysx-no-sb/$SYSX_REL/Contents/MacOS"
   cp /usr/bin/true "$TMP_DIR/sysx-no-sb/$SYSX_REL/Contents/MacOS/camera-ext"
-  codesign --force --sign - --entitlements "$TMP_DIR/sysx-no-sandbox.entitlements" "$TMP_DIR/sysx-no-sb/$SYSX_REL/Contents/MacOS/camera-ext" >/dev/null 2>&1
+  sign_test_bin "$TMP_DIR/sysx-no-sb/$SYSX_REL/Contents/MacOS/camera-ext" "dev.owo-workshop.owo-speak.camera-extension" --entitlements "$TMP_DIR/sysx-no-sandbox.entitlements"
   expect_fail "lint-entitlements rejects B1_SYSX without app-sandbox" \
-    bash scripts/lint-entitlements.sh --artifacts "$TMP_DIR/sysx-no-sb"
+    bash scripts/lint-entitlements.sh --allow-adhoc --artifacts "$TMP_DIR/sysx-no-sb"
 
   # Negative B1_SYSX: network.client.
   mkdir -p "$TMP_DIR/sysx-net/$SYSX_REL/Contents/MacOS"
   cp /usr/bin/true "$TMP_DIR/sysx-net/$SYSX_REL/Contents/MacOS/camera-ext"
-  codesign --force --sign - --entitlements "$TMP_DIR/sysx-net.entitlements" "$TMP_DIR/sysx-net/$SYSX_REL/Contents/MacOS/camera-ext" >/dev/null 2>&1
+  sign_test_bin "$TMP_DIR/sysx-net/$SYSX_REL/Contents/MacOS/camera-ext" "dev.owo-workshop.owo-speak.camera-extension" --entitlements "$TMP_DIR/sysx-net.entitlements"
   expect_fail "lint-entitlements rejects B1_SYSX with network.client" \
-    bash scripts/lint-entitlements.sh --artifacts "$TMP_DIR/sysx-net"
+    bash scripts/lint-entitlements.sh --allow-adhoc --artifacts "$TMP_DIR/sysx-net"
 
   # Negative B1_SYSX: device.audio-input (both MacOS/ and nested Helpers/).
   mkdir -p "$TMP_DIR/sysx-mic/$SYSX_REL/Contents/MacOS"
   cp /usr/bin/true "$TMP_DIR/sysx-mic/$SYSX_REL/Contents/MacOS/camera-ext"
-  codesign --force --sign - --entitlements "$TMP_DIR/sysx-mic.entitlements" "$TMP_DIR/sysx-mic/$SYSX_REL/Contents/MacOS/camera-ext" >/dev/null 2>&1
+  sign_test_bin "$TMP_DIR/sysx-mic/$SYSX_REL/Contents/MacOS/camera-ext" "dev.owo-workshop.owo-speak.camera-extension" --entitlements "$TMP_DIR/sysx-mic.entitlements"
   expect_fail "lint-entitlements rejects B1_SYSX with device.audio-input" \
-    bash scripts/lint-entitlements.sh --artifacts "$TMP_DIR/sysx-mic"
+    bash scripts/lint-entitlements.sh --allow-adhoc --artifacts "$TMP_DIR/sysx-mic"
 
   mkdir -p "$TMP_DIR/sysx-helper/$SYSX_REL/Contents/Helpers"
   cp /usr/bin/true "$TMP_DIR/sysx-helper/$SYSX_REL/Contents/Helpers/helper"
-  codesign --force --sign - --entitlements "$TMP_DIR/sysx-mic.entitlements" "$TMP_DIR/sysx-helper/$SYSX_REL/Contents/Helpers/helper" >/dev/null 2>&1
+  sign_test_bin "$TMP_DIR/sysx-helper/$SYSX_REL/Contents/Helpers/helper" "dev.owo-workshop.owo-speak.camera-extension.helper" --entitlements "$TMP_DIR/sysx-mic.entitlements"
   expect_fail "lint-entitlements rejects nested helper inside .systemextension with device.audio-input" \
-    bash scripts/lint-entitlements.sh --artifacts "$TMP_DIR/sysx-helper"
+    bash scripts/lint-entitlements.sh --allow-adhoc --artifacts "$TMP_DIR/sysx-helper"
 
   # Negative non-Speak B1: owod with system-extension.install.
   mkdir -p "$TMP_DIR/bad-owod-sysx"
   cp /usr/bin/true "$TMP_DIR/bad-owod-sysx/owod"
-  codesign --force --sign - --entitlements "$TMP_DIR/sysx-install.entitlements" "$TMP_DIR/bad-owod-sysx/owod" >/dev/null 2>&1
+  sign_test_bin "$TMP_DIR/bad-owod-sysx/owod" "dev.owo.owod" --entitlements "$TMP_DIR/sysx-install.entitlements"
   expect_fail "lint-entitlements rejects non-Speak B1 binary (owod) with system-extension.install" \
-    bash scripts/lint-entitlements.sh --artifacts "$TMP_DIR/bad-owod-sysx"
+    bash scripts/lint-entitlements.sh --allow-adhoc --artifacts "$TMP_DIR/bad-owod-sysx"
 
   # Negative B1_SPEAK_HOST: network.client still forbidden.
   mkdir -p "$TMP_DIR/bad-speak-net/OwO Speak.app/Contents/MacOS"
   cp /usr/bin/true "$TMP_DIR/bad-speak-net/OwO Speak.app/Contents/MacOS/owo-speak"
-  codesign --force --sign - --entitlements "$TMP_DIR/net-client.entitlements" "$TMP_DIR/bad-speak-net/OwO Speak.app/Contents/MacOS/owo-speak" >/dev/null 2>&1
+  sign_test_bin "$TMP_DIR/bad-speak-net/OwO Speak.app/Contents/MacOS/owo-speak" "dev.owo-workshop.owo-speak" --entitlements "$TMP_DIR/net-client.entitlements"
   expect_fail "lint-entitlements rejects B1_SPEAK_HOST with network.client" \
-    bash scripts/lint-entitlements.sh --artifacts "$TMP_DIR/bad-speak-net"
+    bash scripts/lint-entitlements.sh --allow-adhoc --artifacts "$TMP_DIR/bad-speak-net"
 fi
 
 # Negative ADR-0002 path leak test (build forbidden string dynamically so this test stays ADR-0002 clean).

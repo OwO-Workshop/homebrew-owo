@@ -16,7 +16,7 @@ Official Homebrew tap for **The OwO Line** (`OwO-Workshop/owo`) on Apple Silicon
 gh release view v2.0.0 --repo OwO-Workshop/homebrew-owo --json assets --jq '.assets[].name'
 ```
 
-Wait for the Core tarball, the Mux, Speak and Macros ZIPs, and `SHA256SUMS.txt`. If the tag is missing or any of those files are absent, stop here. Maintainers must [verify and pin the candidate](#pinning-a-release-candidate) before publishing.
+Wait for the Core and Buddy tarballs, the Mux, Buddy, Speak and Macros ZIPs, and `SHA256SUMS.txt`. If the tag is missing or any of those files are absent, stop here. Maintainers must [verify and pin the candidate](#pinning-a-release-candidate) before publishing.
 
 ## Install after publication
 
@@ -31,7 +31,7 @@ brew tap OwO-Workshop/owo
 Installs the 100% Boring control plane and core daemons (`owo`, `owod`, `owo-ptyd`, `owo-authd` and its `libexec/owo-auth-probe` refresh helper, `owo-hw-broker`, `owo-stats`, `owo-ssh-bridge`) with zero Fun assets and zero companion daemon:
 
 ```bash
-brew install owo-core && owo doctor --fix && owo daemon install
+brew install owo-core && owo activate --from-homebrew && owo doctor --fix && owo daemon install
 ```
 
 State lives under `~/.owo/` (mode `0700`) with `0600` SQLite databases, sockets (`owod.sock`), and keys.
@@ -47,15 +47,16 @@ brew install --cask owo-mux owo-speak owo-macros
 | Cask | App | Source Repository |
 | --- | --- | --- |
 | `owo-mux` | `OwO Mux.app` — 120Hz terminal multiplexer & control-plane shell | [`OwO-Workshop/owo-core`](https://github.com/OwO-Workshop/owo-core) |
+| `owo-buddy` | `OwO Buddy.app` — optional Fun companion menu-bar & Studio app | [`OwO-Workshop/owo-core`](https://github.com/OwO-Workshop/owo-core) |
 | `owo-speak` | `OwO Speak.app` — local voice dictation & meeting transcription | [`OwO-Workshop/owo-speak`](https://github.com/OwO-Workshop/owo-speak) |
 | `owo-macros` | `OwO Macros.app` — global hotkey & hardware input macro router | [`OwO-Workshop/owo-macros`](https://github.com/OwO-Workshop/owo-macros) |
 
 ### 3. Optional Fun Companion (`owo-buddy`)
 
-Strictly optional Option A Fun plugin (`owo-buddyd` + default sprite packs, plus optional local Metal LLM chat with a user-supplied Qwen2.5-1.5B GGUF model). Does not modify `owo-core` binaries and self-exits to `0 MB` RAM when `display.mode = "boring"`:
+Strictly optional Option A Fun plugin (`owo-buddyd`, default buddy sprites, and all 10 shipped biome packs, plus optional `OwO Buddy.app` cask and optional local Metal LLM chat with a user-supplied Qwen2.5-1.5B GGUF model). Does not modify `owo-core` binaries and self-exits to `0 MB` RAM when `display.mode = "boring"`:
 
 ```bash
-brew install owo-buddy
+brew install owo-buddy && brew install --cask owo-buddy && owo activate --from-homebrew && owo doctor --fix
 ```
 
 ## Security & Architecture Guarantees
@@ -71,14 +72,14 @@ brew install owo-buddy
 ```bash
 brew update
 brew upgrade owo-core owo-buddy
-brew upgrade --cask owo-mux owo-speak owo-macros
+brew upgrade --cask owo-mux owo-buddy owo-speak owo-macros
 ```
 
 ### Uninstall
 
 ```bash
 owo daemon stop || true
-brew uninstall --cask owo-mux owo-speak owo-macros
+brew uninstall --cask owo-mux owo-buddy owo-speak owo-macros
 brew uninstall owo-buddy owo-core
 brew untap OwO-Workshop/owo
 ```
@@ -89,7 +90,7 @@ To also remove per-app local state and preferences for casks, pass `--zap` to `b
 
 1. Use a matching numeric tag such as `v2.0.0` on the tap, Core, Speak and Macros. Missing source tags stop the build. Dispatching the workflow also requires the existing tap tag.
 2. Download the signed candidate from the build run. Check its provenance, notarization and `SHA256SUMS.txt`. The publish job rejects provisional or mismatched tap pins.
-3. In a tap PR, update both formulas and all three casks to the candidate version, URLs and verified SHA-256 values. Remove the pending markers. From the tap root, run `python3 scripts/release.py verify 2.0.0 <candidate-directory>` with the release version and extracted directory.
+3. In a tap PR, update both formulas and all four casks to the candidate version, URLs and verified SHA-256 values. Remove the pending markers. From the tap root, run `python3 scripts/release.py verify 2.0.0 <candidate-directory>` with the release version and extracted directory.
 4. After the pin PR lands, rerun only the failed **publish** job in the same run. It reads the reviewed definitions on main and checks the original candidate bytes before creating the release. A new signing or notarization pass can change the bytes and requires a fresh pin review.
 
 Run `python3 scripts/test-release.py` to exercise the gate entirely offline.
