@@ -17,15 +17,12 @@ cask "owo-buddy" do
 
   uninstall quit: "dev.owo.buddy"
 
-  zap trash: [
-    "~/.owo/buddy",
-    "~/Library/Preferences/dev.owo.buddy.plist",
-  ]
+  zap trash: "~/Library/Preferences/dev.owo.buddy.plist"
 
   caveats <<~EOS
     OwO Buddy is an optional Option A Fun .app bundle (owo-buddy-app) with
     prefix-relative Contents/Resources/owo-component.json discovery over owod.sock.
     Install the owo-buddy formula for owo-buddyd, buddy sprites, and the 10 biome packs:
-      brew install owo-workshop/owo/owo-buddy && owo activate --from-homebrew && owo doctor --fix
+      brew install --formula owo-workshop/owo/owo-buddy && owo activate --from-homebrew && owo doctor --fix
   EOS
 end

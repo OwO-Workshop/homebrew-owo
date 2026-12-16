@@ -354,15 +354,25 @@ jobs:
             printf '=designated => identifier "%s" and anchor apple generic and ((certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.13]) or (certificate 1[field.1.2.840.113635.100.6.2.1] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.2])) and certificate leaf[subject.OU] = "%s"' "$ident" "$OWO_TEAM_ID"
           }
 
-          bundle_identifier() {
-            local bundle="$1"
-            local ident
-            ident="$(plutil -extract CFBundleIdentifier raw "$bundle/Contents/Info.plist")"
+          validate_identifier() {
+            local ident="$1"
+            local source_label="$2"
             if [[ ! "$ident" =~ ^(dev\.owo\.|dev\.owo-workshop\.)[A-Za-z0-9._-]+$ ]]; then
-              echo "Error: non-canonical CFBundleIdentifier '$ident' in '$bundle'" >&2
+              echo "Error: non-canonical code signing identifier '$ident' for '$source_label'" >&2
               exit 1
             fi
             printf '%s' "$ident"
+          }
+
+          bundle_identifier() {
+            local bundle="$1"
+            local plist="$bundle/Contents/Info.plist"
+            if [ ! -f "$plist" ] && [ -f "$bundle/Resources/Info.plist" ]; then
+              plist="$bundle/Resources/Info.plist"
+            fi
+            local ident
+            ident="$(plutil -extract CFBundleIdentifier raw "$plist")"
+            validate_identifier "$ident" "$bundle"
           }
 
           # Always place --sign BEFORE --options runtime --timestamp (macOS 15.7 codesign(1) requirement).
@@ -395,7 +405,9 @@ jobs:
             local target="$1"
             local ident="$2"
             local fallback_ent="$3"
-            if codesign -d --entitlements - --xml "$target" 2>/dev/null | grep -q "<plist"; then
+            local ent_xml
+            ent_xml="$(codesign -d --entitlements - --xml "$target" 2>/dev/null || true)"
+            if [[ "$ent_xml" == *"<plist"* ]]; then
               codesign_release "$target" "$ident" --preserve-metadata=entitlements
             elif [ -n "$fallback_ent" ] && [ -f "$fallback_ent" ]; then
               if grep -Fq '$(' "$fallback_ent"; then
@@ -436,12 +448,10 @@ jobs:
             if [ -d "$app_dir/Contents/Frameworks" ]; then
               while IFS= read -r -d '' fw; do
                 local fw_id
-                if [ -f "$fw/Resources/Info.plist" ]; then
-                  fw_id="$(plutil -extract CFBundleIdentifier raw "$fw/Resources/Info.plist")"
-                elif [ -f "$fw/Contents/Info.plist" ]; then
+                if [ -f "$fw/Resources/Info.plist" ] || [ -f "$fw/Contents/Info.plist" ]; then
                   fw_id="$(bundle_identifier "$fw")"
                 else
-                  fw_id="dev.owo.$(basename "${fw%.*}")"
+                  fw_id="$(validate_identifier "dev.owo.$(basename "${fw%.*}")" "$fw")"
                 fi
                 codesign_release "$fw" "$fw_id"
                 codesign --verify --strict "$fw"

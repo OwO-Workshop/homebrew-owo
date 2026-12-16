@@ -3,6 +3,7 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
+unset OWO_TEAM_ID
 
 PASS=0
 FAIL=0
@@ -162,20 +163,9 @@ assert "owo activate --from-homebrew && owo doctor --fix && owo daemon install" 
 for forbidden in ("owo-buddy", "owo-buddyd", "buddy.db", "spec/buddies", "packs/biomes", "OwO Buddy.app"):
     assert forbidden not in core, f"Formula/owo-core.rb must not reference '{forbidden}'"
 
-# owo-buddy: optional Fun plugin, depends on owo-core, ships owo-buddyd + 10 biome packs, single-authority caveats.
-for token in (
-    "owo-buddyd",
-    "owo-core",
-    "owo-buddy.json",
-    'pkgshare/"packs/biomes"',
-    "owo activate --from-homebrew",
-    "owo doctor --fix",
-    "brew install --cask owo-workshop/owo/owo-buddy",
-):
+# owo-buddy: optional Fun plugin, depends on owo-core, ships owo-buddyd + 10 biome packs (caveats verified by test-buddy-install.rb).
+for token in ("owo-buddyd", "owo-core", "owo-buddy.json", 'pkgshare/"packs/biomes"'):
     assert token in buddy, f"Formula/owo-buddy.rb missing '{token}'"
-assert "~/.owo/global/components/owo-buddy.json" not in buddy, (
-    "Formula/owo-buddy.rb caveats must not instruct manual copy into ~/.owo/global/components/owo-buddy.json"
-)
 
 # Casks: real .app bundles, arm64, prefix-relative owo-component.json, zero buddy requirement on mux.
 for name, cask in (("mux", mux), ("buddy", buddy_cask), ("speak", speak), ("macros", macros)):
@@ -262,18 +252,28 @@ for biome in (
 ):
     assert biome in workflow, f".github/workflows/release.yml missing shipped biome pack '{biome}'"
 
-# Verify every signing codesign invocation places --sign BEFORE --options runtime.
-for lineno, line in enumerate(workflow.splitlines(), 1):
-    stripped = line.strip()
-    if stripped.startswith("#"):
-        continue
-    if "--options runtime" in stripped and "--sign" in stripped:
-        assert stripped.index("--sign") < stripped.index("--options runtime"), (
-            f".github/workflows/release.yml:{lineno} places --options runtime before --sign: {stripped}"
+# Verify every signing codesign invocation (including backslash-continued lines) places --sign BEFORE --options runtime.
+logical_lines = []
+buf = ""
+start_line = 1
+for lineno, raw in enumerate(workflow.splitlines(), 1):
+    stripped = raw.strip()
+    if not buf:
+        if stripped.startswith("#"):
+            continue
+        start_line = lineno
+    if stripped.endswith("\\"):
+        buf += stripped[:-1] + " "
+    else:
+        logical_lines.append((start_line, buf + stripped))
+        buf = ""
+if buf:
+    logical_lines.append((start_line, buf))
+for lineno, cmd in logical_lines:
+    if "--options runtime" in cmd and "--sign" in cmd:
+        assert cmd.index("--sign") < cmd.index("--options runtime"), (
+            f".github/workflows/release.yml:{lineno} places --options runtime before --sign: {cmd}"
         )
-assert "--options runtime --timestamp --sign" not in workflow, (
-    ".github/workflows/release.yml must never place --options runtime before --sign"
-)
 assert workflow.index("python3 scripts/release.py verify") < workflow.index("gh release create")
 assert "owo-hardware" not in workflow, ".github/workflows/release.yml must not clone paused owo-hardware"
 assert "owo-hardware-v2" not in workflow, ".github/workflows/release.yml must not clone unused owo-hardware-v2"
@@ -354,31 +354,36 @@ expect_fail "lint-entitlements rejects system-extension.install on generic B1 pl
 # Real Mach-O codesign tests on macOS.
 if command -v codesign >/dev/null 2>&1 && [ -x /usr/bin/true ]; then
   TEST_TEAM_ID="ABCDE12345"
+  build_test_dr() {
+    local ident="$1"
+    printf '=designated => identifier "%s" and anchor apple generic and ((certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.13]) or (certificate 1[field.1.2.840.113635.100.6.2.1] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.2])) and certificate leaf[subject.OU] = "%s"' "$ident" "$TEST_TEAM_ID"
+  }
   sign_test_bin() {
     local target="$1"
     local ident="$2"
     shift 2
-    local dr="=designated => identifier \"${ident}\" and anchor apple generic and ((certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.13]) or (certificate 1[field.1.2.840.113635.100.6.2.1] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.2])) and certificate leaf[subject.OU] = \"${TEST_TEAM_ID}\""
-    codesign --force --sign - --options runtime --identifier "$ident" --requirements "$dr" "$@" "$target" >/dev/null 2>&1
+    codesign --force --sign - --options runtime --identifier "$ident" --requirements "$(build_test_dr "$ident")" "$@" "$target" >/dev/null 2>&1
   }
 
   mkdir -p "$TMP_DIR/clean-artifacts" "$TMP_DIR/bad-artifacts" "$TMP_DIR/bad-app/OwO Mux.app/Contents/MacOS"
   cp /usr/bin/true "$TMP_DIR/clean-artifacts/owod"
   sign_test_bin "$TMP_DIR/clean-artifacts/owod" "dev.owo.owod" --entitlements "$TMP_DIR/clean.entitlements"
 
-  # Default release mode MUST fail closed on ad-hoc TeamIdentifier=not set.
+  # Default release mode MUST fail closed on ad-hoc TeamIdentifier=not set and on empty --team-id.
   expect_fail "lint-entitlements rejects ad-hoc signed binary in default release mode" \
     bash scripts/lint-entitlements.sh --artifacts "$TMP_DIR/clean-artifacts"
+  expect_fail "lint-entitlements rejects empty --team-id argument" \
+    bash scripts/lint-entitlements.sh --allow-adhoc --team-id "" --artifacts "$TMP_DIR/clean-artifacts"
+  expect_fail "lint-entitlements honors OWO_TEAM_ID mismatch on --artifacts" \
+    env OWO_TEAM_ID="ZZZZZ99999" bash scripts/lint-entitlements.sh --allow-adhoc --artifacts "$TMP_DIR/clean-artifacts"
 
   expect_ok "lint-entitlements accepts clean signed Zone B1 binary with --allow-adhoc" \
-    bash scripts/lint-entitlements.sh --allow-adhoc --artifacts "$TMP_DIR/clean-artifacts"
+    bash scripts/lint-entitlements.sh --allow-adhoc --team-id "$TEST_TEAM_ID" --artifacts "$TMP_DIR/clean-artifacts"
 
   # Negative real codesign signature checks (even with --allow-adhoc).
   mkdir -p "$TMP_DIR/sig-no-hr" "$TMP_DIR/sig-bad-id" "$TMP_DIR/sig-no-dr"
   cp /usr/bin/true "$TMP_DIR/sig-no-hr/owod"
-  codesign --force --sign - --identifier dev.owo.owod \
-    --requirements "=designated => identifier \"dev.owo.owod\" and anchor apple generic and ((certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.13]) or (certificate 1[field.1.2.840.113635.100.6.2.1] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.2])) and certificate leaf[subject.OU] = \"${TEST_TEAM_ID}\"" \
-    "$TMP_DIR/sig-no-hr/owod" >/dev/null 2>&1
+  codesign --force --sign - --identifier dev.owo.owod --requirements "$(build_test_dr dev.owo.owod)" "$TMP_DIR/sig-no-hr/owod" >/dev/null 2>&1
   expect_fail "lint-entitlements rejects binary without Hardened Runtime (0x10000)" \
     bash scripts/lint-entitlements.sh --allow-adhoc --artifacts "$TMP_DIR/sig-no-hr"
 
@@ -392,7 +397,7 @@ if command -v codesign >/dev/null 2>&1 && [ -x /usr/bin/true ]; then
   expect_fail "lint-entitlements rejects binary without anchor apple generic DR" \
     bash scripts/lint-entitlements.sh --allow-adhoc --artifacts "$TMP_DIR/sig-no-dr"
 
-  # Synthetic Developer ID codesign fixture verifying default release mode (no --allow-adhoc).
+  # Synthetic Developer ID codesign fixture verifying release-only branches (no --allow-adhoc).
   FAKE_CS_DIR="$TMP_DIR/fake-codesign"
   mkdir -p "$FAKE_CS_DIR" "$TMP_DIR/rel-bin"
   cp /usr/bin/true "$TMP_DIR/rel-bin/owod"
@@ -413,7 +418,6 @@ Executable=$2
 Identifier=${FAKE_CS_ID:-dev.owo.owod}
 Format=Mach-O thin (arm64)
 CodeDirectory v=20500 size=400 flags=${FAKE_CS_FLAGS:-0x10000(runtime)} hashes=5+2 location=embedded
-Authority=Developer ID Application: OwO Workshop (ABCDE12345)
 TeamIdentifier=${FAKE_CS_TEAM:-ABCDE12345}
 EOF
     exit 0
@@ -425,18 +429,15 @@ SH
 
   expect_ok "lint-entitlements accepts valid Developer ID binary in default release mode" \
     env PATH="$FAKE_CS_DIR:$PATH" bash scripts/lint-entitlements.sh --team-id ABCDE12345 --artifacts "$TMP_DIR/rel-bin"
-  expect_fail "lint-entitlements release mode rejects missing Hardened Runtime 0x10000" \
-    env PATH="$FAKE_CS_DIR:$PATH" FAKE_CS_FLAGS="0x0(none)" bash scripts/lint-entitlements.sh --team-id ABCDE12345 --artifacts "$TMP_DIR/rel-bin"
-  expect_fail "lint-entitlements release mode rejects non-canonical Identifier" \
-    env PATH="$FAKE_CS_DIR:$PATH" FAKE_CS_ID="owod" bash scripts/lint-entitlements.sh --team-id ABCDE12345 --artifacts "$TMP_DIR/rel-bin"
   expect_fail "lint-entitlements release mode rejects TeamIdentifier=not set" \
     env PATH="$FAKE_CS_DIR:$PATH" FAKE_CS_TEAM="not set" bash scripts/lint-entitlements.sh --team-id ABCDE12345 --artifacts "$TMP_DIR/rel-bin"
   expect_fail "lint-entitlements release mode rejects mismatched --team-id" \
     env PATH="$FAKE_CS_DIR:$PATH" FAKE_CS_TEAM="ZZZZZ99999" bash scripts/lint-entitlements.sh --team-id ABCDE12345 --artifacts "$TMP_DIR/rel-bin"
-  expect_fail "lint-entitlements release mode rejects missing anchor apple generic DR" \
-    env PATH="$FAKE_CS_DIR:$PATH" FAKE_CS_DR='designated => identifier "dev.owo.owod"' bash scripts/lint-entitlements.sh --team-id ABCDE12345 --artifacts "$TMP_DIR/rel-bin"
   expect_fail "lint-entitlements release mode rejects DR with mismatched subject.OU" \
     env PATH="$FAKE_CS_DIR:$PATH" FAKE_CS_DR='designated => identifier "dev.owo.owod" and anchor apple generic and (certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.13] /* exists */ or certificate 1[field.1.2.840.113635.100.6.2.1] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.2] /* exists */) and certificate leaf[subject.OU] = ZZZZZ99999' \
+    bash scripts/lint-entitlements.sh --team-id ABCDE12345 --artifacts "$TMP_DIR/rel-bin"
+  expect_fail "lint-entitlements release mode rejects DR with overlong 11-char subject.OU" \
+    env PATH="$FAKE_CS_DIR:$PATH" FAKE_CS_DR='designated => identifier "dev.owo.owod" and anchor apple generic and (certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.13] /* exists */ or certificate 1[field.1.2.840.113635.100.6.2.1] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.2] /* exists */) and certificate leaf[subject.OU] = ABCDE123456' \
     bash scripts/lint-entitlements.sh --team-id ABCDE12345 --artifacts "$TMP_DIR/rel-bin"
   expect_fail "lint-entitlements release mode rejects non-unified DR missing Apple Development OIDs" \
     env PATH="$FAKE_CS_DIR:$PATH" FAKE_CS_DR='designated => identifier "dev.owo.owod" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.13] /* exists */ and certificate leaf[subject.OU] = ABCDE12345' \

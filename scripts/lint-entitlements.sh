@@ -39,7 +39,8 @@ ARTIFACTS_DIR=""
 PLIST_FILE=""
 SCAN_DIR=""
 DB_VERSIONS_FILE=""
-EXPECTED_TEAM_ID="${OWO_TEAM_ID:-}"
+EXPECTED_TEAM_ID=""
+TEAM_ID_EXPLICIT=0
 ALLOW_ADHOC=0
 MODE="repo"
 
@@ -52,8 +53,9 @@ while [ $# -gt 0 ]; do
       shift 2
       ;;
     --team-id)
-      [ $# -ge 2 ] || die "--team-id requires a 10-character Apple Team ID" "missing value after --team-id." "pass --team-id <TEAM_ID>."
+      [ $# -ge 2 ] && [ -n "$2" ] || die "--team-id requires a 10-character Apple Team ID" "missing or empty value after --team-id." "pass --team-id <TEAM_ID>."
       EXPECTED_TEAM_ID="$2"
+      TEAM_ID_EXPLICIT=1
       shift 2
       ;;
     --allow-adhoc)
@@ -88,6 +90,10 @@ while [ $# -gt 0 ]; do
       ;;
   esac
 done
+
+if [ "$TEAM_ID_EXPLICIT" -eq 0 ] && [ -n "$ARTIFACTS_DIR" ] && [ -n "${OWO_TEAM_ID:-}" ]; then
+  EXPECTED_TEAM_ID="$OWO_TEAM_ID"
+fi
 
 if [ -n "$EXPECTED_TEAM_ID" ] && [[ ! "$EXPECTED_TEAM_ID" =~ ^[A-Z0-9]{10}$ ]]; then
   die "invalid Apple Team ID '$EXPECTED_TEAM_ID'" "expected 10 uppercase alphanumeric characters." "pass a valid 10-character Apple Team ID via --team-id or OWO_TEAM_ID."
@@ -448,7 +454,7 @@ if not re.fullmatch(r"(dev\.owo\.|dev\.owo-workshop\.)[A-Za-z0-9._-]+", ident):
         "pass --identifier dev.owo.<name> (or dev.owo-workshop.<name>) to codesign.",
     )
 
-flags_match = re.search(r"flags=0x([0-9a-fA-F]+)", meta)
+flags_match = re.search(r"^CodeDirectory\b[^\n]*\bflags=0x([0-9a-fA-F]+)", meta, re.M)
 if not flags_match:
     fail(
         f"missing CodeDirectory flags on '{bin_path}'",
@@ -496,47 +502,51 @@ if dr.returncode != 0:
         "re-sign with the unified Dev<->Prod --requirements (-r) template.",
     )
 dr_text = dr.stdout or ""
-if "designated =>" not in dr_text:
+designated_lines = [
+    line.strip() for line in dr_text.splitlines() if line.strip().startswith("designated =>")
+]
+if len(designated_lines) != 1:
     fail(
-        f"missing Designated Requirement on '{bin_path}'",
-        "codesign -d -r - output did not contain a 'designated =>' clause.",
+        f"missing or ambiguous Designated Requirement on '{bin_path}'",
+        f"expected exactly one 'designated =>' line from codesign -d -r -, got {len(designated_lines)}.",
         "pass --requirements '=designated => ...' binding anchor apple generic and subject.OU.",
     )
-if f'identifier "{ident}"' not in dr_text:
+designated = designated_lines[0]
+if f'identifier "{ident}"' not in designated:
     fail(
         f"Designated Requirement identifier mismatch on '{bin_path}'",
-        f"DR does not bind identifier \"{ident}\": {dr_text.strip()}",
+        f"DR does not bind identifier \"{ident}\": {designated}",
         "pass the same canonical identifier to both --identifier and --requirements.",
     )
-if "anchor apple generic" not in dr_text:
+if "anchor apple generic" not in designated:
     fail(
         f"Designated Requirement missing 'anchor apple generic' on '{bin_path}'",
-        f"DR output: {dr_text.strip()}",
+        f"DR output: {designated}",
         "stamp the unified Dev<->Prod DR binding anchor apple generic and certificate leaf[subject.OU].",
     )
 
 required_oids = (
-    ("Developer ID CA", "1.2.840.113635.100.6.2.6"),
-    ("Developer ID Application", "1.2.840.113635.100.6.1.13"),
-    ("Apple WWDR CA", "1.2.840.113635.100.6.2.1"),
-    ("Apple Development", "1.2.840.113635.100.6.1.2"),
+    ("Developer ID CA", "certificate 1[field.1.2.840.113635.100.6.2.6]"),
+    ("Developer ID Application", "certificate leaf[field.1.2.840.113635.100.6.1.13]"),
+    ("Apple WWDR CA", "certificate 1[field.1.2.840.113635.100.6.2.1]"),
+    ("Apple Development", "certificate leaf[field.1.2.840.113635.100.6.1.2]"),
 )
-missing_oids = [f"{name} ({oid})" for name, oid in required_oids if oid not in dr_text]
+missing_oids = [f"{name} ({clause})" for name, clause in required_oids if clause not in designated]
 if missing_oids:
     fail(
         f"Designated Requirement missing unified Dev<->Prod OID(s) on '{bin_path}'",
-        f"missing {', '.join(missing_oids)} in DR: {dr_text.strip()}",
+        f"missing {', '.join(missing_oids)} in DR: {designated}",
         "include both Developer ID (6.2.6/6.1.13) and Apple Development (6.2.1/6.1.2) OIDs in -r DR.",
     )
 
-ou_match = re.search(r'certificate leaf\[subject\.OU\]\s*=\s*"?([A-Z0-9]{10})"?', dr_text)
-if not ou_match:
+ou_match = re.search(r'certificate leaf\[subject\.OU\]\s*=\s*(?:"([^"]+)"|([^\s)]+))', designated)
+dr_ou = (ou_match.group(1) or ou_match.group(2)) if ou_match else ""
+if not re.fullmatch(r"[A-Z0-9]{10}", dr_ou):
     fail(
-        f"Designated Requirement missing certificate leaf[subject.OU] Team ID on '{bin_path}'",
-        f"DR output: {dr_text.strip()}",
+        f"Designated Requirement missing valid 10-char certificate leaf[subject.OU] Team ID on '{bin_path}'",
+        f"parsed subject.OU={dr_ou!r} from DR: {designated}",
         "bind certificate leaf[subject.OU] = \"<TEAM_ID>\" in --requirements.",
     )
-dr_ou = ou_match.group(1)
 if not allow_adhoc and dr_ou != team_id:
     fail(
         f"Designated Requirement subject.OU mismatch on '{bin_path}'",
@@ -592,16 +602,17 @@ for base, _, names in os.walk(sys.argv[1]):
                 sys.exit(1)
 PY
 
-  # 2. Inspect Mach-O binaries via codesign (macOS).
+  # 2. Inspect Mach-O binaries via file + codesign (macOS).
+  command -v file >/dev/null 2>&1 || die "file not found" "cannot detect Mach-O binaries without file(1)." "ensure /usr/bin/file is on PATH."
   command -v codesign >/dev/null 2>&1 || die "codesign not found" "cannot inspect Mach-O entitlements without macOS codesign." "run --artifacts inspection on macOS."
 
   local inspected=0
   TMP_ENT="$(mktemp)"
 
   while IFS= read -r -d '' bin_path; do
-    if ! file -b "$bin_path" 2>/dev/null | grep -q "Mach-O"; then
-      continue
-    fi
+    local file_desc
+    file_desc="$(file -b "$bin_path" 2>/dev/null || true)"
+    [[ "$file_desc" == *"Mach-O"* ]] || continue
     local zone rc
     zone="B1"
     case "$bin_path" in

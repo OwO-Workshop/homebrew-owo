@@ -34,10 +34,6 @@ class Formula
   def pkgshare
     Destination.new("installed/share/owo-buddy")
   end
-
-  def opt_pkgshare
-    Pathname.new("installed/share/owo-buddy")
-  end
 end
 
 require_relative "../Formula/owo-buddy"

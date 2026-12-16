@@ -56,7 +56,7 @@ brew install --cask owo-mux owo-speak owo-macros
 Strictly optional Option A Fun plugin (`owo-buddyd`, default buddy sprites, and all 10 shipped biome packs, plus optional `OwO Buddy.app` cask and optional local Metal LLM chat with a user-supplied Qwen2.5-1.5B GGUF model). Does not modify `owo-core` binaries and self-exits to `0 MB` RAM when `display.mode = "boring"`:
 
 ```bash
-brew install owo-buddy && brew install --cask owo-buddy && owo activate --from-homebrew && owo doctor --fix
+brew install --formula owo-buddy && brew install --cask owo-buddy && owo activate --from-homebrew && owo doctor --fix
 ```
 
 ## Security & Architecture Guarantees
@@ -71,7 +71,7 @@ brew install owo-buddy && brew install --cask owo-buddy && owo activate --from-h
 
 ```bash
 brew update
-brew upgrade owo-core owo-buddy
+brew upgrade --formula owo-core owo-buddy
 brew upgrade --cask owo-mux owo-buddy owo-speak owo-macros
 ```
 
@@ -80,7 +80,7 @@ brew upgrade --cask owo-mux owo-buddy owo-speak owo-macros
 ```bash
 owo daemon stop || true
 brew uninstall --cask owo-mux owo-buddy owo-speak owo-macros
-brew uninstall owo-buddy owo-core
+brew uninstall --formula owo-buddy owo-core
 brew untap OwO-Workshop/owo
 ```
 

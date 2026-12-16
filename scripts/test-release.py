@@ -1,4 +1,4 @@
-"""Offline tag and checksum fixtures for all five tap packages."""
+"""Offline tag and checksum fixtures for all six tap packages."""
 
 import hashlib
 from pathlib import Path
@@ -73,7 +73,7 @@ class ReleaseTests(unittest.TestCase):
             rb.write_text(text)
         self.run_script(*args)
         for rb, text in pins.items():
-            with self.subTest(package=rb.name):
+            with self.subTest(package=str(rb.relative_to(self.root))):
                 different = hashlib.sha256(rb.name.encode()).hexdigest()
                 for replacement in [
                     re.sub(r'sha256 ".+"', f'sha256 "{different}"', text),
