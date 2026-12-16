@@ -31,8 +31,9 @@ class OwoCore < Formula
       owo-core installs the 100% Boring base (zero Fun assets, zero companion daemon).
       State lives under ~/.owo/ (mode 0700) with 0600 databases and sockets.
 
-      Initialize ~/.owo/, verify component manifests, and install the socket-activated owod LaunchAgent:
-        owo doctor --fix && owo daemon install
+      Activate this Homebrew release into ~/.owo/ (single-authority, non-symlink layout),
+      verify component manifests, and install the socket-activated owod LaunchAgent:
+        owo activate --from-homebrew && owo doctor --fix && owo daemon install
     EOS
   end
 

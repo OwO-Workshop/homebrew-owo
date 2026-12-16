@@ -29,7 +29,7 @@ jobs:
 
       - name: Verify Ruby, Bash, JSON & YAML syntax
         run: |
-          ruby -c Formula/owo-core.rb Formula/owo-buddy.rb Casks/owo-mux.rb Casks/owo-speak.rb Casks/owo-macros.rb
+          ruby -c Formula/owo-core.rb Formula/owo-buddy.rb Casks/owo-mux.rb Casks/owo-buddy.rb Casks/owo-speak.rb Casks/owo-macros.rb
           bash -n scripts/lint-entitlements.sh scripts/test-tap.sh
           jq empty db-versions.json
           python3 -m json.tool db-versions.json >/dev/null
@@ -189,6 +189,7 @@ jobs:
             "$STAGE/owo-buddy/libexec" \
             "$STAGE/owo-buddy/share/owo-buddy/components" \
             "$STAGE/owo-buddy/share/owo-buddy/buddies" \
+            "$STAGE/owo-buddy/share/owo-buddy/packs/biomes" \
             "$STAGE/apps"
 
           # 1. owo-core (100% Boring base — zero Fun assets, zero owo-buddyd)
@@ -208,10 +209,27 @@ jobs:
           install -m 0644 src/owo-core/spec/fonts/* "$STAGE/owo-core/share/owo/fonts/"
           install -m 0644 tap/db-versions.json "$STAGE/owo-core/db-versions.json"
 
-          # 2. owo-buddy (Optional Option A Fun plugin)
+          # 2. owo-buddy (Optional Option A Fun plugin — owo-buddyd + buddy sprites + 10 shipped biome packs)
           install -m 0755 "$CORE_BIN/owo-buddyd" "$STAGE/owo-buddy/libexec/"
           install -m 0644 src/owo-core/crates/owo-buddyd/owo-component.json "$STAGE/owo-buddy/share/owo-buddy/components/owo-buddy.json"
           cp -R src/owo-core/spec/buddies/. "$STAGE/owo-buddy/share/owo-buddy/buddies/"
+          for biome_id in \
+            ancient-temple \
+            christmas \
+            cozy-studio \
+            cyber-arcade \
+            deep-ocean \
+            enchanted-forest \
+            fourth-of-july \
+            halloween \
+            sakura-shrine \
+            space; do
+            if [ ! -f "src/owo-core/spec/packs/biomes/$biome_id/biome.json" ]; then
+              echo "Error: missing shipped biome pack src/owo-core/spec/packs/biomes/$biome_id/biome.json" >&2
+              exit 1
+            fi
+            cp -R "src/owo-core/spec/packs/biomes/$biome_id" "$STAGE/owo-buddy/share/owo-buddy/packs/biomes/$biome_id"
+          done
 
           # 3. Assemble .app bundles via each repository's canonical packaging script
           if grep -q -- '--version' src/owo-core/scripts/package-mux-app.sh; then
@@ -248,6 +266,16 @@ jobs:
               fh.write("\n")
           PY
           fi
+
+          if [ ! -f "src/owo-core/scripts/package-buddy-app.sh" ]; then
+            echo "Error: src/owo-core/scripts/package-buddy-app.sh is required to assemble OwO Buddy.app" >&2
+            exit 1
+          fi
+          bash src/owo-core/scripts/package-buddy-app.sh \
+            --out "$STAGE/apps" \
+            --binary "$CORE_BIN/owo-buddy-app" \
+            --version "$VER" \
+            --no-sign
 
           # OwO Speak: use Xcode CMIOExtension release pipeline when project + provisioning profiles exist,
           # otherwise assemble via canonical SwiftPM bundle-app.sh.
@@ -308,84 +336,169 @@ jobs:
 
           chmod -R go-w "$STAGE"
 
-      - name: Codesign all binaries and .app bundles inside-out (Hardened Runtime, zero network entitlements)
+      - name: Codesign all binaries and .app bundles inside-out (Hardened Runtime, canonical -i, unified -r DR, zero network entitlements)
         env:
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_DEVELOPER_ID_IDENTITY }}
+          OWO_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           set -euo pipefail
           STAGE="dist/staged"
-          for bin in \
-            "$STAGE/owo-core/bin/owo" \
-            "$STAGE/owo-core/bin/owod" \
-            "$STAGE/owo-core/libexec/owo-ptyd" \
-            "$STAGE/owo-core/libexec/owo-authd" \
-            "$STAGE/owo-core/libexec/owo-auth-probe" \
-            "$STAGE/owo-core/libexec/owo-hw-broker" \
-            "$STAGE/owo-core/libexec/owo-stats" \
-            "$STAGE/owo-core/libexec/owo-ssh-bridge" \
-            "$STAGE/owo-buddy/libexec/owo-buddyd"; do
-            codesign --force --options runtime --timestamp --sign "$APPLE_SIGNING_IDENTITY" "$bin"
+          if [[ ! "${OWO_TEAM_ID:-}" =~ ^[A-Z0-9]{10}$ ]]; then
+            echo "Error: APPLE_TEAM_ID secret must be a 10-character Apple Team ID for unified -r DR signing" >&2
+            exit 1
+          fi
+
+          # Unified Dev<->Prod Designated Requirement so Developer ID and Apple Development builds preserve TCC/Keychain grants.
+          build_dr() {
+            local ident="$1"
+            printf '=designated => identifier "%s" and anchor apple generic and ((certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.13]) or (certificate 1[field.1.2.840.113635.100.6.2.1] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.2])) and certificate leaf[subject.OU] = "%s"' "$ident" "$OWO_TEAM_ID"
+          }
+
+          validate_identifier() {
+            local ident="$1"
+            local source_label="$2"
+            if [[ ! "$ident" =~ ^(dev\.owo\.|dev\.owo-workshop\.)[A-Za-z0-9._-]+$ ]]; then
+              echo "Error: non-canonical code signing identifier '$ident' for '$source_label'" >&2
+              exit 1
+            fi
+            printf '%s' "$ident"
+          }
+
+          bundle_identifier() {
+            local bundle="$1"
+            local plist="$bundle/Contents/Info.plist"
+            if [ ! -f "$plist" ] && [ -f "$bundle/Resources/Info.plist" ]; then
+              plist="$bundle/Resources/Info.plist"
+            fi
+            local ident
+            ident="$(plutil -extract CFBundleIdentifier raw "$plist")"
+            validate_identifier "$ident" "$bundle"
+          }
+
+          # Always place --sign BEFORE --options runtime --timestamp (macOS 15.7 codesign(1) requirement).
+          codesign_release() {
+            local target="$1"
+            local ident="$2"
+            shift 2
+            local dr
+            dr="$(build_dr "$ident")"
+            codesign --force --sign "$APPLE_SIGNING_IDENTITY" --options runtime --timestamp --identifier "$ident" --requirements "$dr" "$@" "$target"
+          }
+
+          for pair in \
+            "$STAGE/owo-core/bin/owo:dev.owo.cli" \
+            "$STAGE/owo-core/bin/owod:dev.owo.owod" \
+            "$STAGE/owo-core/libexec/owo-ptyd:dev.owo.ptyd" \
+            "$STAGE/owo-core/libexec/owo-authd:dev.owo.authd" \
+            "$STAGE/owo-core/libexec/owo-auth-probe:dev.owo.auth-probe" \
+            "$STAGE/owo-core/libexec/owo-hw-broker:dev.owo.hw-broker" \
+            "$STAGE/owo-core/libexec/owo-stats:dev.owo.stats" \
+            "$STAGE/owo-core/libexec/owo-ssh-bridge:dev.owo.ssh-bridge" \
+            "$STAGE/owo-buddy/libexec/owo-buddyd:dev.owo.buddyd"; do
+            bin="${pair%%:*}"
+            ident="${pair#*:}"
+            codesign_release "$bin" "$ident"
             codesign --verify --strict "$bin"
           done
 
           sign_preserving_or_applying_entitlements() {
             local target="$1"
-            local fallback_ent="$2"
-            if codesign -d --entitlements - --xml "$target" 2>/dev/null | grep -q "<plist"; then
-              codesign --force --options runtime --timestamp --preserve-metadata=entitlements --sign "$APPLE_SIGNING_IDENTITY" "$target"
+            local ident="$2"
+            local fallback_ent="$3"
+            local ent_xml
+            ent_xml="$(codesign -d --entitlements - --xml "$target" 2>/dev/null || true)"
+            if [[ "$ent_xml" == *"<plist"* ]]; then
+              codesign_release "$target" "$ident" --preserve-metadata=entitlements
             elif [ -n "$fallback_ent" ] && [ -f "$fallback_ent" ]; then
               if grep -Fq '$(' "$fallback_ent"; then
                 echo "Error: raw entitlements '$fallback_ent' contain unexpanded Xcode build variable" >&2
                 exit 1
               fi
-              codesign --force --options runtime --timestamp --entitlements "$fallback_ent" --sign "$APPLE_SIGNING_IDENTITY" "$target"
+              codesign_release "$target" "$ident" --entitlements "$fallback_ent"
             else
-              codesign --force --options runtime --timestamp --sign "$APPLE_SIGNING_IDENTITY" "$target"
+              codesign_release "$target" "$ident"
             fi
           }
 
+          SPEAK_DEV_ENT="src/owo-speak/Packaging/OwOSpeak-Dev.entitlements"
+          if [ ! -f "$SPEAK_DEV_ENT" ]; then
+            # Non-restricted Hardened Runtime audio/camera entitlements for SwiftPM OwO Speak.app when tag predates Packaging/OwOSpeak-Dev.entitlements.
+            SPEAK_DEV_ENT="$RUNNER_TEMP/OwOSpeak-Dev.entitlements"
+            cat > "$SPEAK_DEV_ENT" <<'XML'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>com.apple.security.device.audio-input</key>
+            <true/>
+            <key>com.apple.security.device.camera</key>
+            <true/>
+          </dict>
+          </plist>
+          XML
+          fi
+
           sign_app_inside_out() {
             local app_dir="$1"
-            local app_name
+            local app_name app_id
             app_name="$(basename "$app_dir")"
+            app_id="$(bundle_identifier "$app_dir")"
             local has_sysx=0
 
             if [ -d "$app_dir/Contents/Frameworks" ]; then
               while IFS= read -r -d '' fw; do
-                codesign --force --options runtime --timestamp --sign "$APPLE_SIGNING_IDENTITY" "$fw"
+                local fw_id
+                if [ -f "$fw/Resources/Info.plist" ] || [ -f "$fw/Contents/Info.plist" ]; then
+                  fw_id="$(bundle_identifier "$fw")"
+                else
+                  fw_id="$(validate_identifier "dev.owo.$(basename "${fw%.*}")" "$fw")"
+                fi
+                codesign_release "$fw" "$fw_id"
                 codesign --verify --strict "$fw"
               done < <(find "$app_dir/Contents/Frameworks" -maxdepth 1 \( -name "*.dylib" -o -name "*.framework" \) -print0)
             fi
 
             if [ -d "$app_dir/Contents/XPCServices" ]; then
               while IFS= read -r -d '' xpc; do
-                codesign --force --options runtime --timestamp --sign "$APPLE_SIGNING_IDENTITY" "$xpc"
+                local xpc_id
+                xpc_id="$(bundle_identifier "$xpc")"
+                codesign_release "$xpc" "$xpc_id"
                 codesign --verify --strict "$xpc"
               done < <(find "$app_dir/Contents/XPCServices" -maxdepth 1 -name "*.xpc" -print0)
             fi
 
             if [ -d "$app_dir/Contents/Library/SystemExtensions" ]; then
               while IFS= read -r -d '' sysx; do
+                local sysx_id
                 has_sysx=1
-                sign_preserving_or_applying_entitlements "$sysx" "src/owo-speak/Packaging/OwOSpeakCameraExtension.entitlements"
+                sysx_id="$(bundle_identifier "$sysx")"
+                sign_preserving_or_applying_entitlements "$sysx" "$sysx_id" "src/owo-speak/Packaging/OwOSpeakCameraExtension.entitlements"
                 codesign --verify --strict "$sysx"
               done < <(find "$app_dir/Contents/Library/SystemExtensions" -maxdepth 1 -name "*.systemextension" -print0)
             fi
 
             if [ "$app_name" = "OwO Speak.app" ] && [ "$has_sysx" -eq 1 ]; then
-              sign_preserving_or_applying_entitlements "$app_dir" "src/owo-speak/Packaging/OwOSpeak.entitlements"
+              sign_preserving_or_applying_entitlements "$app_dir" "$app_id" "src/owo-speak/Packaging/OwOSpeak.entitlements"
+            elif [ "$app_name" = "OwO Speak.app" ]; then
+              if grep -Fq '$(' "$SPEAK_DEV_ENT"; then
+                echo "Error: raw entitlements '$SPEAK_DEV_ENT' contain unexpanded Xcode build variable" >&2
+                exit 1
+              fi
+              codesign_release "$app_dir" "$app_id" --entitlements "$SPEAK_DEV_ENT"
             else
-              codesign --force --options runtime --timestamp --sign "$APPLE_SIGNING_IDENTITY" "$app_dir"
+              codesign_release "$app_dir" "$app_id"
             fi
             codesign --verify --deep --strict "$app_dir"
           }
 
-          for app in "OwO Mux.app" "OwO Speak.app" "OwO Macros.app"; do
+          for app in "OwO Mux.app" "OwO Buddy.app" "OwO Speak.app" "OwO Macros.app"; do
             sign_app_inside_out "$STAGE/apps/$app"
           done
 
-      - name: Enforce Zone B1/B1_SYSX entitlements & ADR-0002 lint on signed artifacts
-        run: bash tap/scripts/lint-entitlements.sh --artifacts dist/staged
+      - name: Enforce Zone B1/B1_SYSX entitlements, signing invariants & ADR-0002 lint on signed artifacts
+        env:
+          OWO_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: bash tap/scripts/lint-entitlements.sh --team-id "$OWO_TEAM_ID" --artifacts dist/staged
 
       - name: Package, notarize, and staple release archives
         env:
@@ -454,6 +567,7 @@ jobs:
           }
 
           notarize_and_staple_app "OwO Mux.app" "OwO-Mux-${VER}-aarch64-apple-darwin.zip"
+          notarize_and_staple_app "OwO Buddy.app" "OwO-Buddy-${VER}-aarch64-apple-darwin.zip"
           notarize_and_staple_app "OwO Speak.app" "OwO-Speak-${VER}-aarch64-apple-darwin.zip"
           notarize_and_staple_app "OwO Macros.app" "OwO-Macros-${VER}-aarch64-apple-darwin.zip"
 
@@ -503,7 +617,7 @@ jobs:
         run: |
           KEYCHAIN_PATH="$RUNNER_TEMP/owo-signing.keychain-db"
           [ -f "$KEYCHAIN_PATH" ] && security delete-keychain "$KEYCHAIN_PATH" || true
-          rm -f "$RUNNER_TEMP/developer-id.p12" "$RUNNER_TEMP/notary-key.p8" "$RUNNER_TEMP/notary-result.json" || true
+          rm -f "$RUNNER_TEMP/developer-id.p12" "$RUNNER_TEMP/notary-key.p8" "$RUNNER_TEMP/notary-result.json" "$RUNNER_TEMP/OwOSpeak-Dev.entitlements" || true
           if [ -f "$RUNNER_TEMP/installed-profiles.list" ]; then
             while IFS= read -r p; do
               [ -n "$p" ] && rm -f "$p" || true
