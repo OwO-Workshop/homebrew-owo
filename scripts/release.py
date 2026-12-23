@@ -7,7 +7,7 @@ import re
 import subprocess
 
 BASE = "https://github.com/OwO-Workshop/homebrew-owo/releases/download"
-FORMULAS = ("core", "buddy")
+FORMULAS = ("core", "buddy", "print")
 CASKS = ("mux", "buddy", "speak", "macros")
 
 
@@ -60,14 +60,14 @@ def verify(version, out):
     if {p.name for p in out.iterdir()} != required or any(
         not p.is_file() or p.is_symlink() for p in out.iterdir()
     ):
-        raise ValueError("expected exactly six archives, db-versions.json, checksums and their Sigstore bundles")
+        raise ValueError(f"expected exactly {len(targets)} archives, db-versions.json, checksums and their Sigstore bundles")
     checksums = (out / "SHA256SUMS.txt").read_text().splitlines()
     if sorted(checksums) != sorted(f"{pin}  {file}" for file, pin in expected.items()):
-        raise ValueError("SHA256SUMS.txt must exactly match all six tap pins and db-versions.json")
+        raise ValueError(f"SHA256SUMS.txt must exactly match all {len(targets)} tap pins and db-versions.json")
     for file, pin in expected.items():
         if digest(out / file) != pin:
             raise ValueError(f"{file}: bytes differ from SHA256SUMS.txt")
-    print(f"Verified six tap pins and db-versions.json for v{version}")
+    print(f"Verified {len(targets)} tap pins and db-versions.json for v{version}")
 
 
 if __name__ == "__main__":

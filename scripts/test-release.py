@@ -1,4 +1,4 @@
-"""Offline tag and checksum fixtures for all six tap packages."""
+"""Offline tag and checksum fixtures for all seven tap packages."""
 
 import hashlib
 from pathlib import Path
@@ -62,7 +62,7 @@ class ReleaseTests(unittest.TestCase):
             digest = hashlib.sha256(archive.read_bytes()).hexdigest()
             text = re.sub(r'^  sha256 .*$', f'  sha256 "{digest}"', rb.read_text(), flags=re.M)
             pins[rb] = re.sub(r'^  # shortcut: pending .*\n', '', text, flags=re.M)
-        self.assertEqual(len(pins), 6)
+        self.assertEqual(len(pins), 7)
         manifest = "".join(f"{hashlib.sha256(f.read_bytes()).hexdigest()}  {f.name}\n"
                            for f in self.out.iterdir())
         sums.write_text(manifest)
