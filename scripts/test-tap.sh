@@ -238,7 +238,7 @@ for token in (
     "$RUNNER_TEMP/OwOMacros.entitlements",
     'sign_preserving_or_applying_entitlements "$app_dir" "$app_id" "$MACROS_ENT"',
     'sign_preserving_or_applying_entitlements "$app_dir" "$app_id" ""',
-    "verify_signed_target",
+    '[[ "$ent_xml" == *"<plist"* && "$ent_xml" == *"<key>"* ]]',
 ):
     assert token in workflow, f".github/workflows/release.yml missing '{token}'"
 
@@ -345,6 +345,8 @@ write_plist "$TMP_DIR/sysx-net.entitlements" '<key>com.apple.security.app-sandbo
 write_plist "$TMP_DIR/sysx-mic.entitlements" '<key>com.apple.security.app-sandbox</key><true/><key>com.apple.security.device.audio-input</key><true/>'
 write_plist "$TMP_DIR/speak-dev.entitlements" '<key>com.apple.security.device.audio-input</key><true/><key>com.apple.security.device.camera</key><true/>'
 write_plist "$TMP_DIR/macros-clean.entitlements" '<key>com.apple.security.device.audio-input</key><true/>'
+write_plist "$TMP_DIR/macros-empty.entitlements" ''
+write_plist "$TMP_DIR/macros-audio-int.entitlements" '<key>com.apple.security.device.audio-input</key><integer>1</integer>'
 write_plist "$TMP_DIR/macros-audio-false.entitlements" '<key>com.apple.security.device.audio-input</key><false/>'
 write_plist "$TMP_DIR/macros-net.entitlements" '<key>com.apple.security.device.audio-input</key><true/><key>com.apple.security.network.client</key><true/>'
 write_plist "$TMP_DIR/macros-sysx.entitlements" '<key>com.apple.security.device.audio-input</key><true/><key>com.apple.developer.system-extension.install</key><true/>'
@@ -464,7 +466,7 @@ case "$*" in
     ;;
   *"-dv"*)
     cat >&2 <<EOF
-Executable=$2
+Executable=${@: -1}
 Identifier=${FAKE_CS_ID:-dev.owo.owod}
 Format=Mach-O thin (arm64)
 CodeDirectory v=20500 size=400 flags=${FAKE_CS_FLAGS:-0x10000(runtime)} hashes=5+2 location=embedded
@@ -492,7 +494,7 @@ SH
     env PATH="$FAKE_CS_DIR:$PATH" FAKE_CS_ID="dev.owo.macrosd" FAKE_CS_ENT_FILE="$TMP_DIR/macros-clean.entitlements" FAKE_CS_VERIFY_LOG="$APP_VERIFY_LOG" \
     bash scripts/lint-entitlements.sh --team-id ABCDE12345 --artifacts "$TMP_DIR/rel-app"
   expect_ok "lint-entitlements release mode invokes codesign --verify --deep --strict -v on .app bundle root" \
-    grep -Fq -- "OwO Macros.app" "$APP_VERIFY_LOG"
+    grep -Eq -- 'OwO Macros\.app$' "$APP_VERIFY_LOG"
   expect_fail "lint-entitlements release mode fails closed on .app bundle when codesign --verify -v exits 3" \
     env PATH="$FAKE_CS_DIR:$PATH" FAKE_CS_ID="dev.owo.macrosd" FAKE_CS_ENT_FILE="$TMP_DIR/macros-clean.entitlements" FAKE_CS_VERIFY_FAIL=1 \
     bash scripts/lint-entitlements.sh --team-id ABCDE12345 --artifacts "$TMP_DIR/rel-app"
@@ -529,13 +531,16 @@ SH
     env PATH="$FAKE_CS_DIR:$PATH" FAKE_CS_DR='designated => identifier "dev.owo.owod" and anchor apple generic and (certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.13] /* exists */ and certificate leaf[subject.OU] = ABCDE12345 or certificate 1[field.1.2.840.113635.100.6.2.1] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.2] /* exists */ and certificate leaf[subject.OU] = "ABCDE12345")' \
     bash scripts/lint-entitlements.sh --team-id ABCDE12345 --artifacts "$TMP_DIR/rel-bin"
 
-  # Direct --verify-target checks (used by release.yml verify_signed_target).
-  expect_ok "lint-entitlements --verify-target accepts valid Developer ID target" \
-    env PATH="$FAKE_CS_DIR:$PATH" bash scripts/lint-entitlements.sh --team-id ABCDE12345 --verify-target "$TMP_DIR/rel-bin/owod"
-  expect_fail "lint-entitlements --verify-target fails closed when -v verification fails" \
-    env PATH="$FAKE_CS_DIR:$PATH" FAKE_CS_VERIFY_FAIL=1 bash scripts/lint-entitlements.sh --team-id ABCDE12345 --verify-target "$TMP_DIR/rel-bin/owod"
-  expect_fail "lint-entitlements --verify-target rejects missing target path" \
-    bash scripts/lint-entitlements.sh --team-id ABCDE12345 --verify-target "$TMP_DIR/does-not-exist"
+  # Quoted trailing garbage, negated leaf OU, and quoted string spoof checks.
+  expect_fail "lint-entitlements release mode rejects DR with malformed trailing token after quoted subject.OU" \
+    env PATH="$FAKE_CS_DIR:$PATH" FAKE_CS_DR='designated => identifier "dev.owo.owod" and anchor apple generic and (certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.13] /* exists */ or certificate 1[field.1.2.840.113635.100.6.2.1] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.2] /* exists */) and certificate leaf[subject.OU] = "ABCDE12345";evil' \
+    bash scripts/lint-entitlements.sh --team-id ABCDE12345 --artifacts "$TMP_DIR/rel-bin"
+  expect_fail "lint-entitlements release mode rejects DR with negated !certificate leaf[subject.OU]" \
+    env PATH="$FAKE_CS_DIR:$PATH" FAKE_CS_DR='designated => identifier "dev.owo.owod" and anchor apple generic and (certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.13] /* exists */ or certificate 1[field.1.2.840.113635.100.6.2.1] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.2] /* exists */) and !certificate leaf[subject.OU] = "ABCDE12345"' \
+    bash scripts/lint-entitlements.sh --team-id ABCDE12345 --artifacts "$TMP_DIR/rel-bin"
+  expect_fail "lint-entitlements release mode rejects DR with negated 'not certificate leaf[subject.OU]'" \
+    env PATH="$FAKE_CS_DIR:$PATH" FAKE_CS_DR='designated => identifier "dev.owo.owod" and anchor apple generic and (certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.13] /* exists */ or certificate 1[field.1.2.840.113635.100.6.2.1] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.2] /* exists */) and not certificate leaf[subject.OU] = ABCDE12345' \
+    bash scripts/lint-entitlements.sh --team-id ABCDE12345 --artifacts "$TMP_DIR/rel-bin"
   expect_fail "lint-entitlements release mode rejects DR with spoofed subject.OU inside quoted string literal" \
     env PATH="$FAKE_CS_DIR:$PATH" FAKE_CS_ID='dev.owo.owod' FAKE_CS_DR='designated => identifier "dev.owo.owod" and info[CFBundleName] = "certificate leaf[subject.OU] = ABCDE12345" and anchor apple generic and (certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.13] /* exists */ or certificate 1[field.1.2.840.113635.100.6.2.1] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.2] /* exists */) and certificate leaf[subject.OU] = ZZZZZ99999' \
     bash scripts/lint-entitlements.sh --team-id ABCDE12345 --artifacts "$TMP_DIR/rel-bin"
@@ -632,6 +637,18 @@ SH
   sign_test_bin "$TMP_DIR/macros-stripped/OwO Macros.app/Contents/MacOS/owo-macrosd" "dev.owo.macrosd"
   expect_fail "lint-entitlements rejects B1_MACROS_HOST with stripped entitlements (missing audio-input)" \
     bash scripts/lint-entitlements.sh --allow-adhoc --artifacts "$TMP_DIR/macros-stripped"
+
+  mkdir -p "$TMP_DIR/macros-empty/OwO Macros.app/Contents/MacOS"
+  cp /usr/bin/true "$TMP_DIR/macros-empty/OwO Macros.app/Contents/MacOS/owo-macrosd"
+  sign_test_bin "$TMP_DIR/macros-empty/OwO Macros.app/Contents/MacOS/owo-macrosd" "dev.owo.macrosd" --entitlements "$TMP_DIR/macros-empty.entitlements"
+  expect_fail "lint-entitlements rejects B1_MACROS_HOST with empty <dict/> entitlements" \
+    bash scripts/lint-entitlements.sh --allow-adhoc --artifacts "$TMP_DIR/macros-empty"
+
+  mkdir -p "$TMP_DIR/macros-int/OwO Macros.app/Contents/MacOS"
+  cp /usr/bin/true "$TMP_DIR/macros-int/OwO Macros.app/Contents/MacOS/owo-macrosd"
+  sign_test_bin "$TMP_DIR/macros-int/OwO Macros.app/Contents/MacOS/owo-macrosd" "dev.owo.macrosd" --entitlements "$TMP_DIR/macros-audio-int.entitlements"
+  expect_fail "lint-entitlements rejects B1_MACROS_HOST with non-bool audio-input (<integer>1</integer>)" \
+    bash scripts/lint-entitlements.sh --allow-adhoc --artifacts "$TMP_DIR/macros-int"
 
   mkdir -p "$TMP_DIR/macros-false/OwO Macros.app/Contents/MacOS"
   cp /usr/bin/true "$TMP_DIR/macros-false/OwO Macros.app/Contents/MacOS/owo-macrosd"

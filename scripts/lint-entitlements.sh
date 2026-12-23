@@ -11,7 +11,6 @@ db-versions.json rollback schema validity.
 
 Options:
   --artifacts <dir>     Inspect built Mach-O binaries, .app bundles, plists, and manifests under <dir>
-  --verify-target <p>   Verify codesign -v, Hardened Runtime, canonical ID, and DR OU == TeamID on one binary/bundle
   --team-id <id>        Require matching 10-char Apple TeamIdentifier & DR subject.OU (or set OWO_TEAM_ID)
   --allow-adhoc         Allow ad-hoc TeamIdentifier=not set in cert-less fixture tests (still checks HR 0x10000, ID, DR)
   --plist <file>        Validate a single .entitlements or .plist file against Zone B1 policy
@@ -37,7 +36,6 @@ cleanup_tmp() {
 trap cleanup_tmp EXIT
 
 ARTIFACTS_DIR=""
-VERIFY_TARGET=""
 PLIST_FILE=""
 SCAN_DIR=""
 DB_VERSIONS_FILE=""
@@ -51,12 +49,6 @@ while [ $# -gt 0 ]; do
     --artifacts)
       [ $# -ge 2 ] || die "--artifacts requires a directory argument" "missing value after --artifacts." "pass --artifacts <dir>."
       ARTIFACTS_DIR="$2"
-      MODE="targeted"
-      shift 2
-      ;;
-    --verify-target)
-      [ $# -ge 2 ] && [ -n "$2" ] || die "--verify-target requires a binary or bundle path" "missing value after --verify-target." "pass --verify-target <path>."
-      VERIFY_TARGET="$2"
       MODE="targeted"
       shift 2
       ;;
@@ -99,7 +91,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-if [ "$TEAM_ID_EXPLICIT" -eq 0 ] && { [ -n "$ARTIFACTS_DIR" ] || [ -n "$VERIFY_TARGET" ]; } && [ -n "${OWO_TEAM_ID:-}" ]; then
+if [ "$TEAM_ID_EXPLICIT" -eq 0 ] && [ -n "$ARTIFACTS_DIR" ] && [ -n "${OWO_TEAM_ID:-}" ]; then
   EXPECTED_TEAM_ID="$OWO_TEAM_ID"
 fi
 
@@ -164,6 +156,7 @@ if not isinstance(entitlements, dict):
 
 # Zone B1 binaries carry zero network entitlements and zero insecure code-signing/debug relaxations.
 # Zone B1_SPEAK_HOST permits com.apple.developer.system-extension.install while remaining zero-network.
+# Zone B1_MACROS_HOST requires com.apple.security.device.audio-input == True while enforcing all Zone B1 bans.
 # Zone B1_SYSX (*.systemextension) requires App Sandbox and enforces a strict 6-key allowlist.
 # Zone B2 (owo-ssh-bridge) still forbids server/JIT/debug/unrestricted-FS/system-extension entitlements.
 common_forbidden = {
@@ -428,8 +421,8 @@ if os.path.isfile(mux_path):
 PY
 }
 
-# Verify Hardened Runtime (0x10000), canonical Identifier, non-adhoc TeamIdentifier,
-# and unified Dev<->Prod anchor apple generic Designated Requirement on a signed Mach-O binary.
+# Verify codesign --verify --deep --strict -v (seal + DR satisfaction in release mode), Hardened Runtime (0x10000),
+# canonical Identifier, non-adhoc TeamIdentifier, and unified Dev<->Prod Designated Requirement on a signed target.
 check_codesign_metadata() {
   local bin_path="$1"
   local allow_adhoc="$2"
@@ -450,9 +443,9 @@ def fail(err, cause, fix):
     sys.exit(1)
 
 if not allow_adhoc:
-    verify_cmd = ["codesign", "--verify", "--deep", "--strict", "-v", bin_path]
+    verify_cmd = ["codesign", "--verify", "--deep", "--strict", "-v", "--", bin_path]
 else:
-    verify_cmd = ["codesign", "--verify", "--strict", bin_path]
+    verify_cmd = ["codesign", "--verify", "--strict", "--", bin_path]
 vr = subprocess.run(verify_cmd, capture_output=True, text=True)
 if vr.returncode != 0:
     fail(
@@ -461,7 +454,7 @@ if vr.returncode != 0:
         "sign inside-out with valid Developer ID, matching unified -r DR subject.OU, and verify with codesign --verify --deep --strict -v.",
     )
 
-dv = subprocess.run(["codesign", "-dv", bin_path], capture_output=True, text=True)
+dv = subprocess.run(["codesign", "-dv", "--", bin_path], capture_output=True, text=True)
 if dv.returncode != 0:
     fail(
         f"unsigned or invalid code signature on '{bin_path}'",
@@ -526,7 +519,7 @@ if not allow_adhoc:
             "sign all release artifacts with the same Apple Developer ID Team.",
         )
 
-dr = subprocess.run(["codesign", "-d", "-r", "-", bin_path], capture_output=True, text=True)
+dr = subprocess.run(["codesign", "-d", "-r", "-", "--", bin_path], capture_output=True, text=True)
 if dr.returncode != 0:
     fail(
         f"failed to read Designated Requirement on '{bin_path}'",
@@ -572,77 +565,43 @@ if missing_oids:
     )
 
 def extract_dr_subject_ou(dr_str):
-    # Quote/comment-aware fail-closed lexer matching owo-core's extract_dr_subject_ou:
-    # skips string literals and /* ... */ comments, rejects malformed or disagreeing clauses,
-    # and requires at least one certificate leaf[subject.OU] binding.
-    key = "subject.OU"
-    n = len(dr_str)
-    i = 0
+    # Single-pass quote/comment-aware fail-closed tokenizer: ignores string literals and
+    # /* ... */ comments, rejects unterminated quotes/comments, negated leaf clauses,
+    # malformed/unterminated subject.OU clauses, and disagreeing OU values.
+    token_re = re.compile(
+        r'"(?:\\.|[^"\\])*"'
+        r'|/\*.*?\*/'
+        r'|"'
+        r'|/\*'
+        r'|(?P<ou>subject\.OU)',
+        re.S,
+    )
+    val_re = re.compile(r'\s*=\s*(?:"([^"\\]+)"|([A-Za-z0-9]+))(?=\s|\)|/\*|$)')
     found = None
     saw_leaf = False
 
-    while i < n:
-        ch = dr_str[i]
-        if ch == '"':
-            i += 1
-            closed = False
-            while i < n:
-                if dr_str[i] == "\\" and i + 1 < n:
-                    i += 2
-                    continue
-                if dr_str[i] == '"':
-                    i += 1
-                    closed = True
-                    break
-                i += 1
-            if not closed:
+    for m in token_re.finditer(dr_str):
+        if m.group("ou") is None:
+            if m.group(0) in ('"', "/*"):
                 return None
             continue
-        if ch == "/" and i + 1 < n and dr_str[i + 1] == "*":
-            close = dr_str.find("*/", i + 2)
-            if close < 0:
-                return None
-            i = close + 2
-            continue
-        if dr_str.startswith(key, i):
-            if i == 0 or dr_str[i - 1] != "[":
-                return None
-            after = i + len(key)
-            if after >= n or dr_str[after] != "]":
-                return None
-            prefix = dr_str[: i - 1].rstrip()
-            if re.search(r"\bcertificate\s+leaf$", prefix):
-                saw_leaf = True
-            j = after + 1
-            while j < n and dr_str[j].isspace():
-                j += 1
-            if j >= n or dr_str[j] != "=":
-                return None
-            j += 1
-            while j < n and dr_str[j].isspace():
-                j += 1
-            if j < n and dr_str[j] == '"':
-                j += 1
-                end = dr_str.find('"', j)
-                if end < 0:
-                    return None
-                tok = dr_str[j:end]
-                j = end + 1
-            else:
-                start = j
-                while j < n and dr_str[j].isalnum():
-                    j += 1
-                tok = dr_str[start:j]
-                if j < n and not (dr_str[j].isspace() or dr_str[j] == ")" or dr_str.startswith("/*", j)):
-                    return None
-            if not tok or not tok.isalnum():
-                return None
-            if found is not None and found != tok:
-                return None
-            found = tok
-            i = j
-            continue
-        i += 1
+        start, end = m.start(), m.end()
+        if start == 0 or dr_str[start - 1] != "[" or end >= len(dr_str) or dr_str[end] != "]":
+            return None
+        prefix = dr_str[: start - 1].rstrip()
+        if re.search(r'(?:!\s*|\bnot\s+)certificate\s+leaf$', prefix):
+            return None
+        if re.search(r'\bcertificate\s+leaf$', prefix):
+            saw_leaf = True
+        vm = val_re.match(dr_str, end + 1)
+        if not vm:
+            return None
+        tok = vm.group(1) or vm.group(2)
+        if not tok or not tok.isalnum():
+            return None
+        if found is not None and found != tok:
+            return None
+        found = tok
 
     return found if saw_leaf else None
 
@@ -748,7 +707,7 @@ PY
 
     : > "$TMP_ENT"
     set +e
-    codesign -d --entitlements - --xml "$bin_path" >"$TMP_ENT" 2>/dev/null
+    codesign -d --entitlements - --xml -- "$bin_path" >"$TMP_ENT" 2>/dev/null
     rc=$?
     set -e
 
@@ -775,11 +734,6 @@ if [ "$MODE" = "targeted" ]; then
   fi
   if [ -n "$DB_VERSIONS_FILE" ]; then
     check_db_versions "$DB_VERSIONS_FILE"
-  fi
-  if [ -n "$VERIFY_TARGET" ]; then
-    [ -e "$VERIFY_TARGET" ] || die "verify target '$VERIFY_TARGET' not found" "invalid --verify-target path." "pass an existing signed binary or bundle path."
-    command -v codesign >/dev/null 2>&1 || die "codesign not found" "cannot verify code signature without macOS codesign." "run --verify-target on macOS."
-    check_codesign_metadata "$VERIFY_TARGET" "$ALLOW_ADHOC" "$EXPECTED_TEAM_ID"
   fi
   if [ -n "$ARTIFACTS_DIR" ]; then
     inspect_artifacts_dir "$ARTIFACTS_DIR"
