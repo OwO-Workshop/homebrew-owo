@@ -328,9 +328,15 @@ jobs:
             fi
           fi
 
-          bash src/owo-macros/scripts/bundle-app.sh \
-            "src/owo-macros/.build/arm64-apple-macosx/release/owo-macrosd" \
-            "$STAGE/apps"
+          if grep -q -- '--no-sign' src/owo-macros/scripts/bundle-app.sh; then
+            bash src/owo-macros/scripts/bundle-app.sh --no-sign \
+              "src/owo-macros/.build/arm64-apple-macosx/release/owo-macrosd" \
+              "$STAGE/apps"
+          else
+            bash src/owo-macros/scripts/bundle-app.sh \
+              "src/owo-macros/.build/arm64-apple-macosx/release/owo-macrosd" \
+              "$STAGE/apps"
+          fi
           /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${VER}" "$STAGE/apps/OwO Macros.app/Contents/Info.plist"
           /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${VER}" "$STAGE/apps/OwO Macros.app/Contents/Info.plist"
 
@@ -385,6 +391,12 @@ jobs:
             codesign --force --sign "$APPLE_SIGNING_IDENTITY" --options runtime --timestamp --identifier "$ident" --requirements "$dr" "$@" "$target"
           }
 
+          verify_signed_target() {
+            local target="$1"
+            codesign --verify --deep --strict -v "$target"
+            bash tap/scripts/lint-entitlements.sh --team-id "$OWO_TEAM_ID" --verify-target "$target"
+          }
+
           for pair in \
             "$STAGE/owo-core/bin/owo:dev.owo.cli" \
             "$STAGE/owo-core/bin/owod:dev.owo.owod" \
@@ -398,7 +410,7 @@ jobs:
             bin="${pair%%:*}"
             ident="${pair#*:}"
             codesign_release "$bin" "$ident"
-            codesign --verify --strict "$bin"
+            verify_signed_target "$bin"
           done
 
           sign_preserving_or_applying_entitlements() {
@@ -409,7 +421,11 @@ jobs:
             ent_xml="$(codesign -d --entitlements - --xml "$target" 2>/dev/null || true)"
             if [[ "$ent_xml" == *"<plist"* ]]; then
               codesign_release "$target" "$ident" --preserve-metadata=entitlements
-            elif [ -n "$fallback_ent" ] && [ -f "$fallback_ent" ]; then
+            elif [ -n "$fallback_ent" ]; then
+              if [ ! -f "$fallback_ent" ]; then
+                echo "Error: required entitlements file '$fallback_ent' not found for '$target'" >&2
+                exit 1
+              fi
               if grep -Fq '$(' "$fallback_ent"; then
                 echo "Error: raw entitlements '$fallback_ent' contain unexpanded Xcode build variable" >&2
                 exit 1
@@ -438,6 +454,22 @@ jobs:
           XML
           fi
 
+          MACROS_ENT="src/owo-macros/Packaging/OwOMacros.entitlements"
+          if [ ! -f "$MACROS_ENT" ]; then
+            # Hardened Runtime microphone entitlement for OwO Macros.app when tag predates Packaging/OwOMacros.entitlements.
+            MACROS_ENT="$RUNNER_TEMP/OwOMacros.entitlements"
+            cat > "$MACROS_ENT" <<'XML'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>com.apple.security.device.audio-input</key>
+            <true/>
+          </dict>
+          </plist>
+          XML
+          fi
+
           sign_app_inside_out() {
             local app_dir="$1"
             local app_name app_id
@@ -454,7 +486,7 @@ jobs:
                   fw_id="$(validate_identifier "dev.owo.$(basename "${fw%.*}")" "$fw")"
                 fi
                 codesign_release "$fw" "$fw_id"
-                codesign --verify --strict "$fw"
+                verify_signed_target "$fw"
               done < <(find "$app_dir/Contents/Frameworks" -maxdepth 1 \( -name "*.dylib" -o -name "*.framework" \) -print0)
             fi
 
@@ -462,8 +494,8 @@ jobs:
               while IFS= read -r -d '' xpc; do
                 local xpc_id
                 xpc_id="$(bundle_identifier "$xpc")"
-                codesign_release "$xpc" "$xpc_id"
-                codesign --verify --strict "$xpc"
+                sign_preserving_or_applying_entitlements "$xpc" "$xpc_id" ""
+                verify_signed_target "$xpc"
               done < <(find "$app_dir/Contents/XPCServices" -maxdepth 1 -name "*.xpc" -print0)
             fi
 
@@ -473,22 +505,20 @@ jobs:
                 has_sysx=1
                 sysx_id="$(bundle_identifier "$sysx")"
                 sign_preserving_or_applying_entitlements "$sysx" "$sysx_id" "src/owo-speak/Packaging/OwOSpeakCameraExtension.entitlements"
-                codesign --verify --strict "$sysx"
+                verify_signed_target "$sysx"
               done < <(find "$app_dir/Contents/Library/SystemExtensions" -maxdepth 1 -name "*.systemextension" -print0)
             fi
 
             if [ "$app_name" = "OwO Speak.app" ] && [ "$has_sysx" -eq 1 ]; then
               sign_preserving_or_applying_entitlements "$app_dir" "$app_id" "src/owo-speak/Packaging/OwOSpeak.entitlements"
             elif [ "$app_name" = "OwO Speak.app" ]; then
-              if grep -Fq '$(' "$SPEAK_DEV_ENT"; then
-                echo "Error: raw entitlements '$SPEAK_DEV_ENT' contain unexpanded Xcode build variable" >&2
-                exit 1
-              fi
-              codesign_release "$app_dir" "$app_id" --entitlements "$SPEAK_DEV_ENT"
+              sign_preserving_or_applying_entitlements "$app_dir" "$app_id" "$SPEAK_DEV_ENT"
+            elif [ "$app_name" = "OwO Macros.app" ]; then
+              sign_preserving_or_applying_entitlements "$app_dir" "$app_id" "$MACROS_ENT"
             else
-              codesign_release "$app_dir" "$app_id"
+              sign_preserving_or_applying_entitlements "$app_dir" "$app_id" ""
             fi
-            codesign --verify --deep --strict "$app_dir"
+            verify_signed_target "$app_dir"
           }
 
           for app in "OwO Mux.app" "OwO Buddy.app" "OwO Speak.app" "OwO Macros.app"; do
@@ -562,6 +592,7 @@ jobs:
             xcrun stapler staple "$STAGE/apps/${app_name}"
             xcrun stapler validate "$STAGE/apps/${app_name}"
             chmod -R go-w "$STAGE/apps/${app_name}"
+            codesign --verify --deep --strict -v "$STAGE/apps/${app_name}"
             ditto -c -k --sequesterRsrc --keepParent "$STAGE/apps/${app_name}" "$OUT/${zip_name}"
             rm -f "$tmp_zip"
           }
@@ -617,7 +648,7 @@ jobs:
         run: |
           KEYCHAIN_PATH="$RUNNER_TEMP/owo-signing.keychain-db"
           [ -f "$KEYCHAIN_PATH" ] && security delete-keychain "$KEYCHAIN_PATH" || true
-          rm -f "$RUNNER_TEMP/developer-id.p12" "$RUNNER_TEMP/notary-key.p8" "$RUNNER_TEMP/notary-result.json" "$RUNNER_TEMP/OwOSpeak-Dev.entitlements" || true
+          rm -f "$RUNNER_TEMP/developer-id.p12" "$RUNNER_TEMP/notary-key.p8" "$RUNNER_TEMP/notary-result.json" "$RUNNER_TEMP/OwOSpeak-Dev.entitlements" "$RUNNER_TEMP/OwOMacros.entitlements" || true
           if [ -f "$RUNNER_TEMP/installed-profiles.list" ]; then
             while IFS= read -r p; do
               [ -n "$p" ] && rm -f "$p" || true

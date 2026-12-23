@@ -11,6 +11,7 @@ db-versions.json rollback schema validity.
 
 Options:
   --artifacts <dir>     Inspect built Mach-O binaries, .app bundles, plists, and manifests under <dir>
+  --verify-target <p>   Verify codesign -v, Hardened Runtime, canonical ID, and DR OU == TeamID on one binary/bundle
   --team-id <id>        Require matching 10-char Apple TeamIdentifier & DR subject.OU (or set OWO_TEAM_ID)
   --allow-adhoc         Allow ad-hoc TeamIdentifier=not set in cert-less fixture tests (still checks HR 0x10000, ID, DR)
   --plist <file>        Validate a single .entitlements or .plist file against Zone B1 policy
@@ -36,6 +37,7 @@ cleanup_tmp() {
 trap cleanup_tmp EXIT
 
 ARTIFACTS_DIR=""
+VERIFY_TARGET=""
 PLIST_FILE=""
 SCAN_DIR=""
 DB_VERSIONS_FILE=""
@@ -49,6 +51,12 @@ while [ $# -gt 0 ]; do
     --artifacts)
       [ $# -ge 2 ] || die "--artifacts requires a directory argument" "missing value after --artifacts." "pass --artifacts <dir>."
       ARTIFACTS_DIR="$2"
+      MODE="targeted"
+      shift 2
+      ;;
+    --verify-target)
+      [ $# -ge 2 ] && [ -n "$2" ] || die "--verify-target requires a binary or bundle path" "missing value after --verify-target." "pass --verify-target <path>."
+      VERIFY_TARGET="$2"
       MODE="targeted"
       shift 2
       ;;
@@ -91,7 +99,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-if [ "$TEAM_ID_EXPLICIT" -eq 0 ] && [ -n "$ARTIFACTS_DIR" ] && [ -n "${OWO_TEAM_ID:-}" ]; then
+if [ "$TEAM_ID_EXPLICIT" -eq 0 ] && { [ -n "$ARTIFACTS_DIR" ] || [ -n "$VERIFY_TARGET" ]; } && [ -n "${OWO_TEAM_ID:-}" ]; then
   EXPECTED_TEAM_ID="$OWO_TEAM_ID"
 fi
 
@@ -118,6 +126,11 @@ if not raw:
         print(f"Error: missing required sandbox entitlements on Zone {zone} artifact '{label}'", file=sys.stderr)
         print("Cause: B1_SYSX system extensions must carry com.apple.security.app-sandbox == True.", file=sys.stderr)
         print("Fix: sign the .systemextension with its sandboxed allowlisted .entitlements plist.", file=sys.stderr)
+        sys.exit(1)
+    if zone == "B1_MACROS_HOST":
+        print(f"Error: missing required OwOMacros entitlements on Zone {zone} artifact '{label}'", file=sys.stderr)
+        print("Cause: OwO Macros.app requires com.apple.security.device.audio-input == True under Hardened Runtime.", file=sys.stderr)
+        print("Fix: preserve or apply Packaging/OwOMacros.entitlements when signing OwO Macros.app.", file=sys.stderr)
         sys.exit(1)
     sys.exit(0)
 
@@ -204,6 +217,13 @@ if zone == "B1_SYSX":
         print("Fix: restrict the .systemextension entitlements strictly to the B1_SYSX allowlist and re-sign.", file=sys.stderr)
         sys.exit(1)
     sys.exit(0)
+
+if zone == "B1_MACROS_HOST":
+    if entitlements.get("com.apple.security.device.audio-input") is not True:
+        print(f"Error: missing required audio-input entitlement on Zone {zone} artifact '{label}'", file=sys.stderr)
+        print("Cause: OwO Macros.app requires com.apple.security.device.audio-input == True under Hardened Runtime.", file=sys.stderr)
+        print("Fix: preserve or apply Packaging/OwOMacros.entitlements when signing OwO Macros.app.", file=sys.stderr)
+        sys.exit(1)
 
 if zone == "B1_SPEAK_HOST":
     forbidden = common_forbidden | {"com.apple.security.network.client"}
@@ -429,6 +449,18 @@ def fail(err, cause, fix):
     print(f"Fix: {fix}", file=sys.stderr)
     sys.exit(1)
 
+if not allow_adhoc:
+    verify_cmd = ["codesign", "--verify", "--deep", "--strict", "-v", bin_path]
+else:
+    verify_cmd = ["codesign", "--verify", "--strict", bin_path]
+vr = subprocess.run(verify_cmd, capture_output=True, text=True)
+if vr.returncode != 0:
+    fail(
+        f"code signature verification failed on '{bin_path}'",
+        f"{' '.join(verify_cmd)} exited with status {vr.returncode}: {(vr.stderr or vr.stdout).strip()}",
+        "sign inside-out with valid Developer ID, matching unified -r DR subject.OU, and verify with codesign --verify --deep --strict -v.",
+    )
+
 dv = subprocess.run(["codesign", "-dv", bin_path], capture_output=True, text=True)
 if dv.returncode != 0:
     fail(
@@ -539,8 +571,82 @@ if missing_oids:
         "include both Developer ID (6.2.6/6.1.13) and Apple Development (6.2.1/6.1.2) OIDs in -r DR.",
     )
 
-ou_match = re.search(r'certificate leaf\[subject\.OU\]\s*=\s*(?:"([^"]+)"|([^\s)]+))', designated)
-dr_ou = (ou_match.group(1) or ou_match.group(2)) if ou_match else ""
+def extract_dr_subject_ou(dr_str):
+    # Quote/comment-aware fail-closed lexer matching owo-core's extract_dr_subject_ou:
+    # skips string literals and /* ... */ comments, rejects malformed or disagreeing clauses,
+    # and requires at least one certificate leaf[subject.OU] binding.
+    key = "subject.OU"
+    n = len(dr_str)
+    i = 0
+    found = None
+    saw_leaf = False
+
+    while i < n:
+        ch = dr_str[i]
+        if ch == '"':
+            i += 1
+            closed = False
+            while i < n:
+                if dr_str[i] == "\\" and i + 1 < n:
+                    i += 2
+                    continue
+                if dr_str[i] == '"':
+                    i += 1
+                    closed = True
+                    break
+                i += 1
+            if not closed:
+                return None
+            continue
+        if ch == "/" and i + 1 < n and dr_str[i + 1] == "*":
+            close = dr_str.find("*/", i + 2)
+            if close < 0:
+                return None
+            i = close + 2
+            continue
+        if dr_str.startswith(key, i):
+            if i == 0 or dr_str[i - 1] != "[":
+                return None
+            after = i + len(key)
+            if after >= n or dr_str[after] != "]":
+                return None
+            prefix = dr_str[: i - 1].rstrip()
+            if re.search(r"\bcertificate\s+leaf$", prefix):
+                saw_leaf = True
+            j = after + 1
+            while j < n and dr_str[j].isspace():
+                j += 1
+            if j >= n or dr_str[j] != "=":
+                return None
+            j += 1
+            while j < n and dr_str[j].isspace():
+                j += 1
+            if j < n and dr_str[j] == '"':
+                j += 1
+                end = dr_str.find('"', j)
+                if end < 0:
+                    return None
+                tok = dr_str[j:end]
+                j = end + 1
+            else:
+                start = j
+                while j < n and dr_str[j].isalnum():
+                    j += 1
+                tok = dr_str[start:j]
+                if j < n and not (dr_str[j].isspace() or dr_str[j] == ")" or dr_str.startswith("/*", j)):
+                    return None
+            if not tok or not tok.isalnum():
+                return None
+            if found is not None and found != tok:
+                return None
+            found = tok
+            i = j
+            continue
+        i += 1
+
+    return found if saw_leaf else None
+
+dr_ou = extract_dr_subject_ou(designated) or ""
 if not re.fullmatch(r"[A-Z0-9]{10}", dr_ou):
     fail(
         f"Designated Requirement missing valid 10-char certificate leaf[subject.OU] Team ID on '{bin_path}'",
@@ -602,9 +708,17 @@ for base, _, names in os.walk(sys.argv[1]):
                 sys.exit(1)
 PY
 
-  # 2. Inspect Mach-O binaries via file + codesign (macOS).
+  # 2. Inspect .app bundle roots (in release mode) and Mach-O binaries via file + codesign (macOS).
   command -v file >/dev/null 2>&1 || die "file not found" "cannot detect Mach-O binaries without file(1)." "ensure /usr/bin/file is on PATH."
   command -v codesign >/dev/null 2>&1 || die "codesign not found" "cannot inspect Mach-O entitlements without macOS codesign." "run --artifacts inspection on macOS."
+
+  local bundles_inspected=0
+  if [ "$ALLOW_ADHOC" -eq 0 ]; then
+    while IFS= read -r -d '' app_bundle; do
+      check_codesign_metadata "$app_bundle" "$ALLOW_ADHOC" "$EXPECTED_TEAM_ID"
+      bundles_inspected=$((bundles_inspected + 1))
+    done < <(find "$dir" -type d -name "*.app" -print0)
+  fi
 
   local inspected=0
   TMP_ENT="$(mktemp)"
@@ -622,6 +736,9 @@ PY
       */"OwO Speak.app/Contents/MacOS/owo-speak"|"OwO Speak.app/Contents/MacOS/owo-speak")
         zone="B1_SPEAK_HOST"
         ;;
+      */"OwO Macros.app/Contents/MacOS/owo-macrosd"|"OwO Macros.app/Contents/MacOS/owo-macrosd")
+        zone="B1_MACROS_HOST"
+        ;;
       */libexec/owo-ssh-bridge|libexec/owo-ssh-bridge|owo-ssh-bridge)
         zone="B2"
         ;;
@@ -636,16 +753,16 @@ PY
     set -e
 
     if [ "$rc" -ne 0 ]; then
-      die "failed to extract entitlements from signed binary '$bin_path'" "codesign -d --entitlements - --xml exited with status $rc." "verify the binary signature with codesign --verify --strict."
+      die "failed to extract entitlements from signed binary '$bin_path'" "codesign -d --entitlements - --xml exited with status $rc." "verify the binary signature with codesign --verify --deep --strict -v."
     fi
 
-    if [ -s "$TMP_ENT" ] || [ "$zone" = "B1_SYSX" ]; then
+    if [ -s "$TMP_ENT" ] || [ "$zone" = "B1_SYSX" ] || [ "$zone" = "B1_MACROS_HOST" ]; then
       check_entitlements_xml "$bin_path" "$TMP_ENT" "$zone"
     fi
     inspected=$((inspected + 1))
   done < <(find "$dir" -type f -print0)
 
-  echo "Inspected $inspected Mach-O binary/bundle executable(s) under $dir (0 signature/entitlement violations)."
+  echo "Inspected $inspected Mach-O binary/bundle executable(s) and $bundles_inspected .app bundle(s) under $dir (0 signature/entitlement violations)."
 }
 
 if [ "$MODE" = "targeted" ]; then
@@ -658,6 +775,11 @@ if [ "$MODE" = "targeted" ]; then
   fi
   if [ -n "$DB_VERSIONS_FILE" ]; then
     check_db_versions "$DB_VERSIONS_FILE"
+  fi
+  if [ -n "$VERIFY_TARGET" ]; then
+    [ -e "$VERIFY_TARGET" ] || die "verify target '$VERIFY_TARGET' not found" "invalid --verify-target path." "pass an existing signed binary or bundle path."
+    command -v codesign >/dev/null 2>&1 || die "codesign not found" "cannot verify code signature without macOS codesign." "run --verify-target on macOS."
+    check_codesign_metadata "$VERIFY_TARGET" "$ALLOW_ADHOC" "$EXPECTED_TEAM_ID"
   fi
   if [ -n "$ARTIFACTS_DIR" ]; then
     inspect_artifacts_dir "$ARTIFACTS_DIR"
