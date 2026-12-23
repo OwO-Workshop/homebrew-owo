@@ -119,6 +119,11 @@ if not raw:
         print("Cause: B1_SYSX system extensions must carry com.apple.security.app-sandbox == True.", file=sys.stderr)
         print("Fix: sign the .systemextension with its sandboxed allowlisted .entitlements plist.", file=sys.stderr)
         sys.exit(1)
+    if zone == "B1_MACROS_HOST":
+        print(f"Error: missing required OwOMacros entitlements on Zone {zone} artifact '{label}'", file=sys.stderr)
+        print("Cause: OwO Macros.app requires com.apple.security.device.audio-input == True under Hardened Runtime.", file=sys.stderr)
+        print("Fix: preserve or apply Packaging/OwOMacros.entitlements when signing OwO Macros.app.", file=sys.stderr)
+        sys.exit(1)
     sys.exit(0)
 
 # codesign -d --entitlements :- may emit a binary blob prefix before <?xml; slice to XML root.
@@ -151,6 +156,7 @@ if not isinstance(entitlements, dict):
 
 # Zone B1 binaries carry zero network entitlements and zero insecure code-signing/debug relaxations.
 # Zone B1_SPEAK_HOST permits com.apple.developer.system-extension.install while remaining zero-network.
+# Zone B1_MACROS_HOST requires com.apple.security.device.audio-input == True while enforcing all Zone B1 bans.
 # Zone B1_SYSX (*.systemextension) requires App Sandbox and enforces a strict 6-key allowlist.
 # Zone B2 (owo-ssh-bridge) still forbids server/JIT/debug/unrestricted-FS/system-extension entitlements.
 common_forbidden = {
@@ -204,6 +210,13 @@ if zone == "B1_SYSX":
         print("Fix: restrict the .systemextension entitlements strictly to the B1_SYSX allowlist and re-sign.", file=sys.stderr)
         sys.exit(1)
     sys.exit(0)
+
+if zone == "B1_MACROS_HOST":
+    if entitlements.get("com.apple.security.device.audio-input") is not True:
+        print(f"Error: missing required audio-input entitlement on Zone {zone} artifact '{label}'", file=sys.stderr)
+        print("Cause: OwO Macros.app requires com.apple.security.device.audio-input == True under Hardened Runtime.", file=sys.stderr)
+        print("Fix: preserve or apply Packaging/OwOMacros.entitlements when signing OwO Macros.app.", file=sys.stderr)
+        sys.exit(1)
 
 if zone == "B1_SPEAK_HOST":
     forbidden = common_forbidden | {"com.apple.security.network.client"}
@@ -408,8 +421,8 @@ if os.path.isfile(mux_path):
 PY
 }
 
-# Verify Hardened Runtime (0x10000), canonical Identifier, non-adhoc TeamIdentifier,
-# and unified Dev<->Prod anchor apple generic Designated Requirement on a signed Mach-O binary.
+# Verify codesign --verify --deep --strict -v (seal + DR satisfaction in release mode), Hardened Runtime (0x10000),
+# canonical Identifier, non-adhoc TeamIdentifier, and unified Dev<->Prod Designated Requirement on a signed target.
 check_codesign_metadata() {
   local bin_path="$1"
   local allow_adhoc="$2"
@@ -429,7 +442,19 @@ def fail(err, cause, fix):
     print(f"Fix: {fix}", file=sys.stderr)
     sys.exit(1)
 
-dv = subprocess.run(["codesign", "-dv", bin_path], capture_output=True, text=True)
+if not allow_adhoc:
+    verify_cmd = ["codesign", "--verify", "--deep", "--strict", "-v", "--", bin_path]
+else:
+    verify_cmd = ["codesign", "--verify", "--strict", "--", bin_path]
+vr = subprocess.run(verify_cmd, capture_output=True, text=True)
+if vr.returncode != 0:
+    fail(
+        f"code signature verification failed on '{bin_path}'",
+        f"{' '.join(verify_cmd)} exited with status {vr.returncode}: {(vr.stderr or vr.stdout).strip()}",
+        "sign inside-out with valid Developer ID, matching unified -r DR subject.OU, and verify with codesign --verify --deep --strict -v.",
+    )
+
+dv = subprocess.run(["codesign", "-dv", "--", bin_path], capture_output=True, text=True)
 if dv.returncode != 0:
     fail(
         f"unsigned or invalid code signature on '{bin_path}'",
@@ -494,7 +519,7 @@ if not allow_adhoc:
             "sign all release artifacts with the same Apple Developer ID Team.",
         )
 
-dr = subprocess.run(["codesign", "-d", "-r", "-", bin_path], capture_output=True, text=True)
+dr = subprocess.run(["codesign", "-d", "-r", "-", "--", bin_path], capture_output=True, text=True)
 if dr.returncode != 0:
     fail(
         f"failed to read Designated Requirement on '{bin_path}'",
@@ -539,8 +564,48 @@ if missing_oids:
         "include both Developer ID (6.2.6/6.1.13) and Apple Development (6.2.1/6.1.2) OIDs in -r DR.",
     )
 
-ou_match = re.search(r'certificate leaf\[subject\.OU\]\s*=\s*(?:"([^"]+)"|([^\s)]+))', designated)
-dr_ou = (ou_match.group(1) or ou_match.group(2)) if ou_match else ""
+def extract_dr_subject_ou(dr_str):
+    # Single-pass quote/comment-aware fail-closed tokenizer: ignores string literals and
+    # /* ... */ comments, rejects unterminated quotes/comments, negated leaf clauses,
+    # malformed/unterminated subject.OU clauses, and disagreeing OU values.
+    token_re = re.compile(
+        r'"(?:\\.|[^"\\])*"'
+        r'|/\*.*?\*/'
+        r'|"'
+        r'|/\*'
+        r'|(?P<ou>subject\.OU)',
+        re.S,
+    )
+    val_re = re.compile(r'\s*=\s*(?:"([^"\\]+)"|([A-Za-z0-9]+))(?=\s|\)|/\*|$)')
+    found = None
+    saw_leaf = False
+
+    for m in token_re.finditer(dr_str):
+        if m.group("ou") is None:
+            if m.group(0) in ('"', "/*"):
+                return None
+            continue
+        start, end = m.start(), m.end()
+        if start == 0 or dr_str[start - 1] != "[" or end >= len(dr_str) or dr_str[end] != "]":
+            return None
+        prefix = dr_str[: start - 1].rstrip()
+        if re.search(r'(?:!\s*|\bnot\s+)certificate\s+leaf$', prefix):
+            return None
+        if re.search(r'\bcertificate\s+leaf$', prefix):
+            saw_leaf = True
+        vm = val_re.match(dr_str, end + 1)
+        if not vm:
+            return None
+        tok = vm.group(1) or vm.group(2)
+        if not tok or not tok.isalnum():
+            return None
+        if found is not None and found != tok:
+            return None
+        found = tok
+
+    return found if saw_leaf else None
+
+dr_ou = extract_dr_subject_ou(designated) or ""
 if not re.fullmatch(r"[A-Z0-9]{10}", dr_ou):
     fail(
         f"Designated Requirement missing valid 10-char certificate leaf[subject.OU] Team ID on '{bin_path}'",
@@ -602,9 +667,17 @@ for base, _, names in os.walk(sys.argv[1]):
                 sys.exit(1)
 PY
 
-  # 2. Inspect Mach-O binaries via file + codesign (macOS).
+  # 2. Inspect .app bundle roots (in release mode) and Mach-O binaries via file + codesign (macOS).
   command -v file >/dev/null 2>&1 || die "file not found" "cannot detect Mach-O binaries without file(1)." "ensure /usr/bin/file is on PATH."
   command -v codesign >/dev/null 2>&1 || die "codesign not found" "cannot inspect Mach-O entitlements without macOS codesign." "run --artifacts inspection on macOS."
+
+  local bundles_inspected=0
+  if [ "$ALLOW_ADHOC" -eq 0 ]; then
+    while IFS= read -r -d '' app_bundle; do
+      check_codesign_metadata "$app_bundle" "$ALLOW_ADHOC" "$EXPECTED_TEAM_ID"
+      bundles_inspected=$((bundles_inspected + 1))
+    done < <(find "$dir" -type d -name "*.app" -print0)
+  fi
 
   local inspected=0
   TMP_ENT="$(mktemp)"
@@ -622,6 +695,9 @@ PY
       */"OwO Speak.app/Contents/MacOS/owo-speak"|"OwO Speak.app/Contents/MacOS/owo-speak")
         zone="B1_SPEAK_HOST"
         ;;
+      */"OwO Macros.app/Contents/MacOS/owo-macrosd"|"OwO Macros.app/Contents/MacOS/owo-macrosd")
+        zone="B1_MACROS_HOST"
+        ;;
       */libexec/owo-ssh-bridge|libexec/owo-ssh-bridge|owo-ssh-bridge)
         zone="B2"
         ;;
@@ -631,21 +707,21 @@ PY
 
     : > "$TMP_ENT"
     set +e
-    codesign -d --entitlements - --xml "$bin_path" >"$TMP_ENT" 2>/dev/null
+    codesign -d --entitlements - --xml -- "$bin_path" >"$TMP_ENT" 2>/dev/null
     rc=$?
     set -e
 
     if [ "$rc" -ne 0 ]; then
-      die "failed to extract entitlements from signed binary '$bin_path'" "codesign -d --entitlements - --xml exited with status $rc." "verify the binary signature with codesign --verify --strict."
+      die "failed to extract entitlements from signed binary '$bin_path'" "codesign -d --entitlements - --xml exited with status $rc." "verify the binary signature with codesign --verify --deep --strict -v."
     fi
 
-    if [ -s "$TMP_ENT" ] || [ "$zone" = "B1_SYSX" ]; then
+    if [ -s "$TMP_ENT" ] || [ "$zone" = "B1_SYSX" ] || [ "$zone" = "B1_MACROS_HOST" ]; then
       check_entitlements_xml "$bin_path" "$TMP_ENT" "$zone"
     fi
     inspected=$((inspected + 1))
   done < <(find "$dir" -type f -print0)
 
-  echo "Inspected $inspected Mach-O binary/bundle executable(s) under $dir (0 signature/entitlement violations)."
+  echo "Inspected $inspected Mach-O binary/bundle executable(s) and $bundles_inspected .app bundle(s) under $dir (0 signature/entitlement violations)."
 }
 
 if [ "$MODE" = "targeted" ]; then

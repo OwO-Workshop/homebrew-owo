@@ -16,7 +16,7 @@ Complete every check before stopping v1 or modifying live LaunchAgents on `mbp`:
    - `OwO-Workshop/owo-macros`
    - `OwO-Workshop/homebrew-owo`
    - Note: `OwO-Workshop/owo-hardware` is paused post-MVP and is excluded from the MVP release/tap cutover.
-2. **Release provenance & signing check:** For the target `v2.0.0` release tag, verify `SHA256SUMS.txt`, keyless SLSA `.sigstore.json` bundles (`cosign verify-blob`), notarization/stapling (`codesign --verify --deep --strict`, `xcrun stapler validate`), and Zone B1 entitlements (`bash scripts/lint-entitlements.sh`).
+2. **Release provenance & signing check:** For the target `v2.0.0` release tag, verify `SHA256SUMS.txt`, keyless SLSA `.sigstore.json` bundles (`cosign verify-blob`), notarization/stapling (`codesign --verify --deep --strict -v`, `xcrun stapler validate`), and Zone B1 entitlements (`bash scripts/lint-entitlements.sh`).
 3. **Host backup on `mbp`:** Create a private (`0700`) timestamped pre-cutover backup before touching any v1 runtime files:
    ```bash
    BACKUP_DIR="$HOME/owo-v1-backup-$(date +%Y%m%d-%H%M%S)"
