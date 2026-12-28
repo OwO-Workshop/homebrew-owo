@@ -8,7 +8,7 @@ cask "owo-macros" do
   url "https://github.com/OwO-Workshop/homebrew-owo/releases/download/v#{version}/OwO-Macros-#{version}-aarch64-apple-darwin.zip"
   name "OwO Macros"
   desc "Global hotkey and hardware input macro router for The OwO Line"
-  homepage "https://github.com/OwO-Workshop/owo-macros"
+  homepage "https://github.com/OwO-Workshop/owo-core"
 
   depends_on arch: :arm64
   depends_on macos: :sequoia

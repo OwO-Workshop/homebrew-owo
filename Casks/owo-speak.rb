@@ -8,7 +8,7 @@ cask "owo-speak" do
   url "https://github.com/OwO-Workshop/homebrew-owo/releases/download/v#{version}/OwO-Speak-#{version}-aarch64-apple-darwin.zip"
   name "OwO Speak"
   desc "Local Apple Silicon voice dictation and meeting transcription over owod"
-  homepage "https://github.com/OwO-Workshop/owo-speak"
+  homepage "https://github.com/OwO-Workshop/owo-core"
 
   depends_on arch: :arm64
   depends_on macos: :sequoia

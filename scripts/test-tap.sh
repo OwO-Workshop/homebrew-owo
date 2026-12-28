@@ -146,6 +146,7 @@ mux = open("Casks/owo-mux.rb", encoding="utf-8").read()
 buddy_cask = open("Casks/owo-buddy.rb", encoding="utf-8").read()
 speak = open("Casks/owo-speak.rb", encoding="utf-8").read()
 macros = open("Casks/owo-macros.rb", encoding="utf-8").read()
+readme = open("README.md", encoding="utf-8").read()
 workflow = open(".github/workflows/release.yml", encoding="utf-8").read()
 
 # owo-core: 100% Boring base, real core binaries, share/owo paths, no conflicting service block, zero buddy references.
@@ -182,20 +183,34 @@ assert "owo-component.json" in buddy_cask, "Casks/owo-buddy.rb must reference ow
 assert "arch: :arm64" in buddy_cask, "Casks/owo-buddy.rb must pin arm64"
 
 assert 'app "OwO Speak.app"' in speak, "Casks/owo-speak.rb must install OwO Speak.app"
+assert 'homepage "https://github.com/OwO-Workshop/owo-core"' in speak, (
+    "Casks/owo-speak.rb homepage must point to OwO-Workshop/owo-core monorepo"
+)
 assert 'uninstall quit: "dev.owo-workshop.owo-speak"' in speak, "Casks/owo-speak.rb must quit OwO Speak on uninstall/upgrade"
 assert "owo-component.json" in speak, "Casks/owo-speak.rb must reference owo-component.json"
 assert "arch: :arm64" in speak, "Casks/owo-speak.rb must pin arm64"
 
 assert 'app "OwO Macros.app"' in macros, "Casks/owo-macros.rb must install OwO Macros.app"
+assert 'homepage "https://github.com/OwO-Workshop/owo-core"' in macros, (
+    "Casks/owo-macros.rb homepage must point to OwO-Workshop/owo-core monorepo"
+)
 assert "owo-component.json" in macros, "Casks/owo-macros.rb must reference owo-component.json"
 assert "arch: :arm64" in macros, "Casks/owo-macros.rb must pin arm64"
+
+for legacy_url in (
+    "https://github.com/OwO-Workshop/owo-speak",
+    "https://github.com/OwO-Workshop/owo-macros",
+):
+    assert legacy_url not in readme, f"README.md must not reference standalone repo URL '{legacy_url}'"
+assert "Core, Speak and Macros" not in readme, (
+    "README.md tag-pinning instructions must not require separate Speak and Macros tags"
+)
 
 # Release workflow required security/provenance elements.
 for token in (
     "macos-15",
     "refs/tags/${{ steps.ver.outputs.tag }}",
-    'for repo in owo-core owo-speak owo-macros',
-    'python3 tap/scripts/release.py checkout',
+    'python3 tap/scripts/release.py checkout "$VER" "https://github.com/OwO-Workshop/owo-core.git" "src/owo-core"',
     "actions/upload-artifact@",
     "actions/download-artifact@",
     "--verify-tag",
@@ -215,7 +230,9 @@ for token in (
     "OwO Buddy.app",
     "OwO-Buddy-${VER}-aarch64-apple-darwin.zip",
     "share/owo-buddy/packs/biomes",
-    "OwOSpeak-Dev.entitlements",
+    "src/owo-core/swift/owo-speak/Packaging/OwOSpeak-Dev.entitlements",
+    "src/owo-core/swift/owo-speak/Packaging/OwOSpeak.entitlements",
+    "src/owo-core/swift/owo-speak/Packaging/OwOSpeakCameraExtension.entitlements",
     "com.apple.security.device.audio-input",
     "com.apple.security.device.camera",
     "anchor apple generic",
@@ -224,8 +241,12 @@ for token in (
     "1.2.840.113635.100.6.2.1",
     "1.2.840.113635.100.6.1.2",
     "certificate leaf[subject.OU]",
-    "owo-speak/scripts/bundle-app.sh",
-    "owo-macros/scripts/bundle-app.sh",
+    "(cd src/owo-core/swift/owo-speak && swift build -c release --arch arm64)",
+    "(cd src/owo-core/swift/owo-macros && swift build -c release --arch arm64)",
+    "src/owo-core/swift/owo-speak/Xcode/OwOSpeak.xcodeproj",
+    "src/owo-core/swift/owo-speak/scripts/build-release-app.sh",
+    "src/owo-core/swift/owo-speak/scripts/bundle-app.sh",
+    "src/owo-core/swift/owo-macros/scripts/bundle-app.sh",
     "chmod -R go-w",
     "APPLE_NOTARY_KEY_P8_BASE64",
     "APPLE_NOTARY_KEY_ID",
@@ -234,13 +255,25 @@ for token in (
     '"Accepted"',
     "scripts/fetch-libghostty-vt.sh",
     "Casks/owo-buddy.rb",
-    "src/owo-macros/Packaging/OwOMacros.entitlements",
+    "src/owo-core/swift/owo-macros/Packaging/OwOMacros.entitlements",
     "$RUNNER_TEMP/OwOMacros.entitlements",
     'sign_preserving_or_applying_entitlements "$app_dir" "$app_id" "$MACROS_ENT"',
     'sign_preserving_or_applying_entitlements "$app_dir" "$app_id" ""',
     '[[ "$ent_xml" == *"<plist"* && "$ent_xml" == *"<key>"* ]]',
 ):
     assert token in workflow, f".github/workflows/release.yml missing '{token}'"
+
+# Regression guard: release.yml must use single-repo OwO-Workshop/owo-core checkout and monorepo swift/ paths.
+for legacy_monorepo in (
+    "for repo in owo-core owo-speak owo-macros",
+    "src/owo-speak",
+    "src/owo-macros",
+    "OwO-Workshop/owo-speak",
+    "OwO-Workshop/owo-macros",
+):
+    assert legacy_monorepo not in workflow, (
+        f".github/workflows/release.yml must not reference legacy multi-repo path/loop '{legacy_monorepo}'"
+    )
 
 # Verify sign_app_inside_out never strips per-app entitlements via bare codesign_release "$app_dir" "$app_id".
 assert 'codesign_release "$app_dir" "$app_id"\n' not in workflow, (
