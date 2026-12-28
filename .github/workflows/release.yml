@@ -88,14 +88,12 @@ jobs:
           path: tap
           ref: refs/tags/${{ steps.ver.outputs.tag }}
 
-      - name: Checkout exact OwO Line source tags
+      - name: Checkout exact OwO Line source tag
         env:
           VER: ${{ steps.ver.outputs.version }}
         run: |
           set -euo pipefail
-          for repo in owo-core owo-speak owo-macros; do
-            python3 tap/scripts/release.py checkout "$VER" "https://github.com/OwO-Workshop/$repo.git" "src/$repo"
-          done
+          python3 tap/scripts/release.py checkout "$VER" "https://github.com/OwO-Workshop/owo-core.git" "src/owo-core"
 
       - name: Setup Rust toolchain (aarch64-apple-darwin)
         uses: dtolnay/rust-toolchain@stable
@@ -135,8 +133,8 @@ jobs:
       - name: Build owo-speak and owo-macros Swift release binaries
         run: |
           set -euo pipefail
-          (cd src/owo-speak && swift build -c release --arch arm64)
-          (cd src/owo-macros && swift build -c release --arch arm64)
+          (cd src/owo-core/swift/owo-speak && swift build -c release --arch arm64)
+          (cd src/owo-core/swift/owo-macros && swift build -c release --arch arm64)
 
       - name: Import Apple Developer ID signing certificate
         env:
@@ -306,18 +304,18 @@ jobs:
             HAVE_SYSX_PROFILES=1
           fi
 
-          if [ -d "src/owo-speak/Xcode/OwOSpeak.xcodeproj" ] \
-            && [ -f "src/owo-speak/scripts/build-release-app.sh" ] \
+          if [ -d "src/owo-core/swift/owo-speak/Xcode/OwOSpeak.xcodeproj" ] \
+            && [ -f "src/owo-core/swift/owo-speak/scripts/build-release-app.sh" ] \
             && [ "$HAVE_SYSX_PROFILES" -eq 1 ]; then
             OWO_RELEASE_VERSION="$VER" APPLE_TEAM_ID="$APPLE_TEAM_ID" \
-              bash src/owo-speak/scripts/build-release-app.sh --out "$STAGE/apps"
+              bash src/owo-core/swift/owo-speak/scripts/build-release-app.sh --out "$STAGE/apps"
           else
-            SPEAK_BIN="src/owo-speak/.build/arm64-apple-macosx/release/owo-speak"
-            XPC_BIN="src/owo-speak/.build/arm64-apple-macosx/release/owo-core-xpc"
-            if grep -q -- '--no-sign' src/owo-speak/scripts/bundle-app.sh; then
-              bash src/owo-speak/scripts/bundle-app.sh --no-sign "$SPEAK_BIN" "$XPC_BIN" "$STAGE/apps"
+            SPEAK_BIN="src/owo-core/swift/owo-speak/.build/arm64-apple-macosx/release/owo-speak"
+            XPC_BIN="src/owo-core/swift/owo-speak/.build/arm64-apple-macosx/release/owo-core-xpc"
+            if grep -q -- '--no-sign' src/owo-core/swift/owo-speak/scripts/bundle-app.sh; then
+              bash src/owo-core/swift/owo-speak/scripts/bundle-app.sh --no-sign "$SPEAK_BIN" "$XPC_BIN" "$STAGE/apps"
             else
-              bash src/owo-speak/scripts/bundle-app.sh "$SPEAK_BIN" "$XPC_BIN" "$STAGE/apps"
+              bash src/owo-core/swift/owo-speak/scripts/bundle-app.sh "$SPEAK_BIN" "$XPC_BIN" "$STAGE/apps"
             fi
             /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${VER}" "$STAGE/apps/OwO Speak.app/Contents/Info.plist"
             /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${VER}" "$STAGE/apps/OwO Speak.app/Contents/Info.plist"
@@ -328,13 +326,13 @@ jobs:
             fi
           fi
 
-          if grep -q -- '--no-sign' src/owo-macros/scripts/bundle-app.sh; then
-            bash src/owo-macros/scripts/bundle-app.sh --no-sign \
-              "src/owo-macros/.build/arm64-apple-macosx/release/owo-macrosd" \
+          if grep -q -- '--no-sign' src/owo-core/swift/owo-macros/scripts/bundle-app.sh; then
+            bash src/owo-core/swift/owo-macros/scripts/bundle-app.sh --no-sign \
+              "src/owo-core/swift/owo-macros/.build/arm64-apple-macosx/release/owo-macrosd" \
               "$STAGE/apps"
           else
-            bash src/owo-macros/scripts/bundle-app.sh \
-              "src/owo-macros/.build/arm64-apple-macosx/release/owo-macrosd" \
+            bash src/owo-core/swift/owo-macros/scripts/bundle-app.sh \
+              "src/owo-core/swift/owo-macros/.build/arm64-apple-macosx/release/owo-macrosd" \
               "$STAGE/apps"
           fi
           /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${VER}" "$STAGE/apps/OwO Macros.app/Contents/Info.plist"
@@ -434,7 +432,7 @@ jobs:
             fi
           }
 
-          SPEAK_DEV_ENT="src/owo-speak/Packaging/OwOSpeak-Dev.entitlements"
+          SPEAK_DEV_ENT="src/owo-core/swift/owo-speak/Packaging/OwOSpeak-Dev.entitlements"
           if [ ! -f "$SPEAK_DEV_ENT" ]; then
             # Non-restricted Hardened Runtime audio/camera entitlements for SwiftPM OwO Speak.app when tag predates Packaging/OwOSpeak-Dev.entitlements.
             SPEAK_DEV_ENT="$RUNNER_TEMP/OwOSpeak-Dev.entitlements"
@@ -452,7 +450,7 @@ jobs:
           XML
           fi
 
-          MACROS_ENT="src/owo-macros/Packaging/OwOMacros.entitlements"
+          MACROS_ENT="src/owo-core/swift/owo-macros/Packaging/OwOMacros.entitlements"
           if [ ! -f "$MACROS_ENT" ]; then
             # Hardened Runtime microphone entitlement for OwO Macros.app when tag predates Packaging/OwOMacros.entitlements.
             MACROS_ENT="$RUNNER_TEMP/OwOMacros.entitlements"
@@ -502,13 +500,13 @@ jobs:
                 local sysx_id
                 has_sysx=1
                 sysx_id="$(bundle_identifier "$sysx")"
-                sign_preserving_or_applying_entitlements "$sysx" "$sysx_id" "src/owo-speak/Packaging/OwOSpeakCameraExtension.entitlements"
+                sign_preserving_or_applying_entitlements "$sysx" "$sysx_id" "src/owo-core/swift/owo-speak/Packaging/OwOSpeakCameraExtension.entitlements"
                 codesign --verify --deep --strict -v "$sysx"
               done < <(find "$app_dir/Contents/Library/SystemExtensions" -maxdepth 1 -name "*.systemextension" -print0)
             fi
 
             if [ "$app_name" = "OwO Speak.app" ] && [ "$has_sysx" -eq 1 ]; then
-              sign_preserving_or_applying_entitlements "$app_dir" "$app_id" "src/owo-speak/Packaging/OwOSpeak.entitlements"
+              sign_preserving_or_applying_entitlements "$app_dir" "$app_id" "src/owo-core/swift/owo-speak/Packaging/OwOSpeak.entitlements"
             elif [ "$app_name" = "OwO Speak.app" ]; then
               sign_preserving_or_applying_entitlements "$app_dir" "$app_id" "$SPEAK_DEV_ENT"
             elif [ "$app_name" = "OwO Macros.app" ]; then

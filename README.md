@@ -48,8 +48,8 @@ brew install --cask owo-mux owo-speak owo-macros
 | --- | --- | --- |
 | `owo-mux` | `OwO Mux.app` — 120Hz terminal multiplexer & control-plane shell | [`OwO-Workshop/owo-core`](https://github.com/OwO-Workshop/owo-core) |
 | `owo-buddy` | `OwO Buddy.app` — optional Fun companion menu-bar & Studio app | [`OwO-Workshop/owo-core`](https://github.com/OwO-Workshop/owo-core) |
-| `owo-speak` | `OwO Speak.app` — local voice dictation & meeting transcription | [`OwO-Workshop/owo-speak`](https://github.com/OwO-Workshop/owo-speak) |
-| `owo-macros` | `OwO Macros.app` — global hotkey & hardware input macro router | [`OwO-Workshop/owo-macros`](https://github.com/OwO-Workshop/owo-macros) |
+| `owo-speak` | `OwO Speak.app` — local voice dictation & meeting transcription | [`OwO-Workshop/owo-core`](https://github.com/OwO-Workshop/owo-core) (`swift/owo-speak`) |
+| `owo-macros` | `OwO Macros.app` — global hotkey & hardware input macro router | [`OwO-Workshop/owo-core`](https://github.com/OwO-Workshop/owo-core) (`swift/owo-macros`) |
 
 ### 3. Optional Fun Companion (`owo-buddy`)
 
@@ -88,7 +88,7 @@ To also remove per-app local state and preferences for casks, pass `--zap` to `b
 
 ### Pinning a release candidate
 
-1. Use a matching numeric tag such as `v2.0.0` on the tap, Core, Speak and Macros. Missing source tags stop the build. Dispatching the workflow also requires the existing tap tag.
+1. Use a matching numeric tag such as `v2.0.0` on `OwO-Workshop/owo-core` and `OwO-Workshop/homebrew-owo`. Missing source tags stop the build. Dispatching the workflow also requires the existing tap tag.
 2. Download the signed candidate from the build run. Check its provenance, notarization and `SHA256SUMS.txt`. The publish job rejects provisional or mismatched tap pins.
 3. In a tap PR, update both formulas and all four casks to the candidate version, URLs and verified SHA-256 values. Remove the pending markers. From the tap root, run `python3 scripts/release.py verify 2.0.0 <candidate-directory>` with the release version and extracted directory.
 4. After the pin PR lands, rerun only the failed **publish** job in the same run. It reads the reviewed definitions on main and checks the original candidate bytes before creating the release. A new signing or notarization pass can change the bytes and requires a fresh pin review.
