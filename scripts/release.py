@@ -7,8 +7,8 @@ import re
 import subprocess
 
 BASE = "https://github.com/OwO-Workshop/homebrew-owo/releases/download"
-FORMULAS = ("core", "buddy", "print")
-CASKS = ("mux", "buddy", "speak", "macros")
+FORMULAS = ("core", "buddy")
+CASKS = ("mux", "buddy", "speak", "macros", "print")
 
 
 def checkout(version, url, dest):
