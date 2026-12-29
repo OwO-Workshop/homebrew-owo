@@ -29,7 +29,7 @@ jobs:
 
       - name: Verify Ruby, Bash, JSON & YAML syntax
         run: |
-          ruby -c Formula/owo-core.rb Formula/owo-buddy.rb Casks/owo-mux.rb Casks/owo-buddy.rb Casks/owo-speak.rb Casks/owo-macros.rb
+          ruby -c Formula/owo-core.rb Formula/owo-buddy.rb Casks/owo-mux.rb Casks/owo-buddy.rb Casks/owo-speak.rb Casks/owo-macros.rb Casks/owo-print.rb
           bash -n scripts/lint-entitlements.sh scripts/test-tap.sh
           jq empty db-versions.json
           python3 -m json.tool db-versions.json >/dev/null
@@ -338,6 +338,16 @@ jobs:
           /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${VER}" "$STAGE/apps/OwO Macros.app/Contents/Info.plist"
           /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${VER}" "$STAGE/apps/OwO Macros.app/Contents/Info.plist"
 
+          if [ ! -f "src/owo-core/apps/owo-print/scripts/package-app.sh" ]; then
+            echo "Error: src/owo-core/apps/owo-print/scripts/package-app.sh is required to assemble OwO Print.app" >&2
+            exit 1
+          fi
+          bash src/owo-core/apps/owo-print/scripts/package-app.sh \
+            --out "$STAGE/apps" \
+            --binary "$CORE_BIN/owo-printd" \
+            --version "$VER" \
+            --no-sign
+
           chmod -R go-w "$STAGE"
 
       - name: Codesign all binaries and .app bundles inside-out (Hardened Runtime, canonical -i, unified -r DR, zero network entitlements)
@@ -517,7 +527,7 @@ jobs:
             codesign --verify --deep --strict -v "$app_dir"
           }
 
-          for app in "OwO Mux.app" "OwO Buddy.app" "OwO Speak.app" "OwO Macros.app"; do
+          for app in "OwO Mux.app" "OwO Buddy.app" "OwO Speak.app" "OwO Macros.app" "OwO Print.app"; do
             sign_app_inside_out "$STAGE/apps/$app"
           done
 
@@ -597,6 +607,7 @@ jobs:
           notarize_and_staple_app "OwO Buddy.app" "OwO-Buddy-${VER}-aarch64-apple-darwin.zip"
           notarize_and_staple_app "OwO Speak.app" "OwO-Speak-${VER}-aarch64-apple-darwin.zip"
           notarize_and_staple_app "OwO Macros.app" "OwO-Macros-${VER}-aarch64-apple-darwin.zip"
+          notarize_and_staple_app "OwO Print.app" "OwO-Print-${VER}-aarch64-apple-darwin.zip"
 
           # Apple Notary accepts .zip/.dmg/.pkg (not .tar.gz); notarize zipped CLI payloads
           # so Apple records notarization tickets by Mach-O CDHash before publishing tarballs.

@@ -47,6 +47,7 @@ REQUIRED_FILES=(
   "Casks/owo-buddy.rb"
   "Casks/owo-speak.rb"
   "Casks/owo-macros.rb"
+  "Casks/owo-print.rb"
   "db-versions.json"
   "scripts/lint-entitlements.sh"
   "scripts/release.py"
@@ -71,8 +72,14 @@ if [ "$FAIL" -gt 0 ]; then
   exit 1
 fi
 
+if [ -e "Formula/owo-print.rb" ]; then
+  fail "stale Formula/owo-print.rb must be removed (replaced by Casks/owo-print.rb)"
+else
+  pass "stale Formula/owo-print.rb is absent"
+fi
+
 expect_ok "ruby -c on Formula/ and Casks/" \
-  ruby -c Formula/owo-core.rb Formula/owo-buddy.rb Casks/owo-mux.rb Casks/owo-buddy.rb Casks/owo-speak.rb Casks/owo-macros.rb
+  ruby -c Formula/owo-core.rb Formula/owo-buddy.rb Casks/owo-mux.rb Casks/owo-buddy.rb Casks/owo-speak.rb Casks/owo-macros.rb Casks/owo-print.rb
 
 expect_ok "bash -n on scripts" \
   bash -n scripts/lint-entitlements.sh scripts/cutover-verify.sh scripts/test-tap.sh
@@ -139,15 +146,22 @@ else
 fi
 
 # Validate Option A packaging split & real binary/app names.
-if python3 - <<'PY'
+if python3 -B - <<'PY'
+import glob
+import importlib.util
+import os
+
 core = open("Formula/owo-core.rb", encoding="utf-8").read()
 buddy = open("Formula/owo-buddy.rb", encoding="utf-8").read()
 mux = open("Casks/owo-mux.rb", encoding="utf-8").read()
 buddy_cask = open("Casks/owo-buddy.rb", encoding="utf-8").read()
 speak = open("Casks/owo-speak.rb", encoding="utf-8").read()
 macros = open("Casks/owo-macros.rb", encoding="utf-8").read()
+print_cask = open("Casks/owo-print.rb", encoding="utf-8").read()
 readme = open("README.md", encoding="utf-8").read()
 workflow = open(".github/workflows/release.yml", encoding="utf-8").read()
+
+assert not os.path.exists("Formula/owo-print.rb"), "stale Formula/owo-print.rb must not exist"
 
 # owo-core: 100% Boring base, real core binaries, share/owo paths, no conflicting service block, zero buddy references.
 for token in ("owo", "owod", "owo-ptyd", "owo-authd", "owo-auth-probe", "owo-hw-broker", "owo-stats", "owo-ssh-bridge"):
@@ -169,7 +183,7 @@ for token in ("owo-buddyd", "owo-core", "owo-buddy.json", 'pkgshare/"packs/biome
     assert token in buddy, f"Formula/owo-buddy.rb missing '{token}'"
 
 # Casks: real .app bundles, arm64, prefix-relative owo-component.json, zero buddy requirement on mux.
-for name, cask in (("mux", mux), ("buddy", buddy_cask), ("speak", speak), ("macros", macros)):
+for name, cask in (("mux", mux), ("buddy", buddy_cask), ("speak", speak), ("macros", macros), ("print", print_cask)):
     assert "verified:" not in cask, f"Casks/owo-{name}.rb must use Homebrew default URL verification"
 assert 'app "OwO Mux.app"' in mux, "Casks/owo-mux.rb must install OwO Mux.app"
 for forbidden in ("owo-buddy", "OwO Buddy.app", "packs/biomes"):
@@ -197,6 +211,26 @@ assert 'homepage "https://github.com/OwO-Workshop/owo-core"' in macros, (
 assert "owo-component.json" in macros, "Casks/owo-macros.rb must reference owo-component.json"
 assert "arch: :arm64" in macros, "Casks/owo-macros.rb must pin arm64"
 
+assert 'app "OwO Print.app"' in print_cask, "Casks/owo-print.rb must install OwO Print.app"
+assert 'homepage "https://github.com/OwO-Workshop/owo-core"' in print_cask, (
+    "Casks/owo-print.rb homepage must point to OwO-Workshop/owo-core monorepo"
+)
+assert 'OwO-Print-#{version}-aarch64-apple-darwin.zip' in print_cask, (
+    "Casks/owo-print.rb must download OwO-Print-#{version}-aarch64-apple-darwin.zip"
+)
+assert 'uninstall quit: "dev.owo.printd"' in print_cask, (
+    "Casks/owo-print.rb must quit OwO Print on uninstall/upgrade"
+)
+assert "~/.owo/products/print" in print_cask, "Casks/owo-print.rb zap must cover ~/.owo/products/print"
+assert "~/Library/Preferences/dev.owo.printd.plist" in print_cask, (
+    "Casks/owo-print.rb zap must cover dev.owo.printd.plist"
+)
+assert "owo-component.json" in print_cask, "Casks/owo-print.rb must reference owo-component.json"
+assert "arch: :arm64" in print_cask, "Casks/owo-print.rb must pin arm64"
+assert "macos: :sequoia" in print_cask, "Casks/owo-print.rb must pin sequoia"
+assert "thermal" not in print_cask.lower(), "Casks/owo-print.rb must not contain stale thermal-printer text"
+assert ("0" * 64) not in print_cask, "Casks/owo-print.rb must not contain an all-zero placeholder sha256"
+
 for legacy_url in (
     "https://github.com/OwO-Workshop/owo-speak",
     "https://github.com/OwO-Workshop/owo-macros",
@@ -204,6 +238,12 @@ for legacy_url in (
     assert legacy_url not in readme, f"README.md must not reference standalone repo URL '{legacy_url}'"
 assert "Core, Speak and Macros" not in readme, (
     "README.md tag-pinning instructions must not require separate Speak and Macros tags"
+)
+assert "OwO Print.app" in readme and "apps/owo-print" in readme, (
+    "README.md must document the owo-print cask (OwO Print.app from apps/owo-print)"
+)
+assert "all five casks" in readme and "all four casks" not in readme, (
+    "README.md tag-pinning instructions must cover all five casks"
 )
 
 # Release workflow required security/provenance elements.
@@ -229,6 +269,12 @@ for token in (
     "package-buddy-app.sh",
     "OwO Buddy.app",
     "OwO-Buddy-${VER}-aarch64-apple-darwin.zip",
+    "src/owo-core/apps/owo-print/scripts/package-app.sh",
+    '"$CORE_BIN/owo-printd"',
+    '"OwO Print.app"',
+    "OwO-Print-${VER}-aarch64-apple-darwin.zip",
+    'notarize_and_staple_app "OwO Print.app" "OwO-Print-${VER}-aarch64-apple-darwin.zip"',
+    "Casks/owo-print.rb",
     "share/owo-buddy/packs/biomes",
     "src/owo-core/swift/owo-speak/Packaging/OwOSpeak-Dev.entitlements",
     "src/owo-core/swift/owo-speak/Packaging/OwOSpeak.entitlements",
@@ -270,9 +316,35 @@ for legacy_monorepo in (
     "src/owo-macros",
     "OwO-Workshop/owo-speak",
     "OwO-Workshop/owo-macros",
+    "Formula/owo-print.rb",
+    "owo-print-${VER}-aarch64-apple-darwin.tar.gz",
 ):
     assert legacy_monorepo not in workflow, (
-        f".github/workflows/release.yml must not reference legacy multi-repo path/loop '{legacy_monorepo}'"
+        f".github/workflows/release.yml must not reference legacy multi-repo or stale formula path '{legacy_monorepo}'"
+    )
+
+# Verify Formula/, Casks/, scripts/release.py, and .github/workflows/release.yml agree 100% on every package.
+rel_spec = importlib.util.spec_from_file_location("tap_release", "scripts/release.py")
+rel_mod = importlib.util.module_from_spec(rel_spec)
+rel_spec.loader.exec_module(rel_mod)
+formula_files = sorted(os.path.basename(p) for p in glob.glob("Formula/*.rb"))
+cask_files = sorted(os.path.basename(p) for p in glob.glob("Casks/*.rb"))
+assert sorted(f"owo-{name}.rb" for name in rel_mod.FORMULAS) == formula_files, (
+    f"scripts/release.py FORMULAS {rel_mod.FORMULAS} != Formula/ {formula_files}"
+)
+assert sorted(f"owo-{name}.rb" for name in rel_mod.CASKS) == cask_files, (
+    f"scripts/release.py CASKS {rel_mod.CASKS} != Casks/ {cask_files}"
+)
+for fname in rel_mod.FORMULAS:
+    archive_pat = f"owo-{fname}-${{VER}}-aarch64-apple-darwin.tar.gz"
+    assert f"Formula/owo-{fname}.rb" in workflow, f".github/workflows/release.yml missing Formula/owo-{fname}.rb"
+    assert archive_pat in workflow, f".github/workflows/release.yml missing formula archive '{archive_pat}'"
+for cname in rel_mod.CASKS:
+    app_name = f"OwO {cname.title()}.app"
+    archive_pat = f"OwO-{cname.title()}-${{VER}}-aarch64-apple-darwin.zip"
+    assert f"Casks/owo-{cname}.rb" in workflow, f".github/workflows/release.yml missing Casks/owo-{cname}.rb"
+    assert f'notarize_and_staple_app "{app_name}" "{archive_pat}"' in workflow, (
+        f".github/workflows/release.yml missing notarization for {app_name} -> {archive_pat}"
     )
 
 # Verify sign_app_inside_out never strips per-app entitlements via bare codesign_release "$app_dir" "$app_id".
@@ -707,6 +779,46 @@ SH
   sign_test_bin "$TMP_DIR/bad-speak-net/OwO Speak.app/Contents/MacOS/owo-speak" "dev.owo-workshop.owo-speak" --entitlements "$TMP_DIR/net-client.entitlements"
   expect_fail "lint-entitlements rejects B1_SPEAK_HOST with network.client" \
     bash scripts/lint-entitlements.sh --allow-adhoc --artifacts "$TMP_DIR/bad-speak-net"
+
+  # OwO Print.app (Zone B2, LAN-only Bambu printer daemon): release -v DR verification + entitlement bans.
+  mkdir -p "$TMP_DIR/rel-print/OwO Print.app/Contents/MacOS"
+  cp /usr/bin/true "$TMP_DIR/rel-print/OwO Print.app/Contents/MacOS/owo-printd"
+  printf '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>dev.owo.printd</string></dict></plist>\n' \
+    > "$TMP_DIR/rel-print/OwO Print.app/Contents/Info.plist"
+  PRINT_VERIFY_LOG="$TMP_DIR/fake-cs-print-verify.log"
+  : > "$PRINT_VERIFY_LOG"
+  expect_ok "lint-entitlements release mode verifies OwO Print.app bundle and binary with -v DR check" \
+    env PATH="$FAKE_CS_DIR:$PATH" FAKE_CS_ID="dev.owo.printd" FAKE_CS_VERIFY_LOG="$PRINT_VERIFY_LOG" \
+    bash scripts/lint-entitlements.sh --team-id ABCDE12345 --artifacts "$TMP_DIR/rel-print"
+  expect_ok "lint-entitlements release mode invokes codesign --verify --deep --strict -v on OwO Print.app root" \
+    grep -Eq -- 'OwO Print\.app$' "$PRINT_VERIFY_LOG"
+  expect_fail "lint-entitlements release mode fails closed on OwO Print.app when codesign --verify -v exits 3" \
+    env PATH="$FAKE_CS_DIR:$PATH" FAKE_CS_ID="dev.owo.printd" FAKE_CS_VERIFY_FAIL=1 \
+    bash scripts/lint-entitlements.sh --team-id ABCDE12345 --artifacts "$TMP_DIR/rel-print"
+
+  mkdir -p "$TMP_DIR/print-ok/OwO Print.app/Contents/MacOS"
+  cp /usr/bin/true "$TMP_DIR/print-ok/OwO Print.app/Contents/MacOS/owo-printd"
+  sign_test_bin "$TMP_DIR/print-ok/OwO Print.app/Contents/MacOS/owo-printd" "dev.owo.printd"
+  expect_ok "lint-entitlements accepts clean signed Zone B2 OwO Print.app" \
+    bash scripts/lint-entitlements.sh --allow-adhoc --artifacts "$TMP_DIR/print-ok"
+
+  mkdir -p "$TMP_DIR/print-bad-srv/OwO Print.app/Contents/MacOS"
+  cp /usr/bin/true "$TMP_DIR/print-bad-srv/OwO Print.app/Contents/MacOS/owo-printd"
+  sign_test_bin "$TMP_DIR/print-bad-srv/OwO Print.app/Contents/MacOS/owo-printd" "dev.owo.printd" --entitlements "$TMP_DIR/net-server.entitlements"
+  expect_fail "lint-entitlements rejects OwO Print.app with network.server" \
+    bash scripts/lint-entitlements.sh --allow-adhoc --artifacts "$TMP_DIR/print-bad-srv"
+
+  mkdir -p "$TMP_DIR/print-bad-sysx/OwO Print.app/Contents/MacOS"
+  cp /usr/bin/true "$TMP_DIR/print-bad-sysx/OwO Print.app/Contents/MacOS/owo-printd"
+  sign_test_bin "$TMP_DIR/print-bad-sysx/OwO Print.app/Contents/MacOS/owo-printd" "dev.owo.printd" --entitlements "$TMP_DIR/sysx-install.entitlements"
+  expect_fail "lint-entitlements rejects OwO Print.app with system-extension.install" \
+    bash scripts/lint-entitlements.sh --allow-adhoc --artifacts "$TMP_DIR/print-bad-sysx"
+
+  mkdir -p "$TMP_DIR/print-bad-debug/OwO Print.app/Contents/MacOS"
+  cp /usr/bin/true "$TMP_DIR/print-bad-debug/OwO Print.app/Contents/MacOS/owo-printd"
+  sign_test_bin "$TMP_DIR/print-bad-debug/OwO Print.app/Contents/MacOS/owo-printd" "dev.owo.printd" --entitlements "$TMP_DIR/debug.entitlements"
+  expect_fail "lint-entitlements rejects OwO Print.app with get-task-allow" \
+    bash scripts/lint-entitlements.sh --allow-adhoc --artifacts "$TMP_DIR/print-bad-debug"
 fi
 
 # Negative ADR-0002 path leak test (build forbidden string dynamically so this test stays ADR-0002 clean).

@@ -158,7 +158,7 @@ if not isinstance(entitlements, dict):
 # Zone B1_SPEAK_HOST permits com.apple.developer.system-extension.install while remaining zero-network.
 # Zone B1_MACROS_HOST requires com.apple.security.device.audio-input == True while enforcing all Zone B1 bans.
 # Zone B1_SYSX (*.systemextension) requires App Sandbox and enforces a strict 6-key allowlist.
-# Zone B2 (owo-ssh-bridge) still forbids server/JIT/debug/unrestricted-FS/system-extension entitlements.
+# Zone B2 (owo-ssh-bridge, OwO Print.app) still forbids server/JIT/debug/unrestricted-FS/system-extension entitlements.
 common_forbidden = {
     "com.apple.security.network.server",
     "com.apple.security.cs.allow-jit",
@@ -698,7 +698,7 @@ PY
       */"OwO Macros.app/Contents/MacOS/owo-macrosd"|"OwO Macros.app/Contents/MacOS/owo-macrosd")
         zone="B1_MACROS_HOST"
         ;;
-      */libexec/owo-ssh-bridge|libexec/owo-ssh-bridge|owo-ssh-bridge)
+      */libexec/owo-ssh-bridge|libexec/owo-ssh-bridge|owo-ssh-bridge|*/"OwO Print.app/Contents/MacOS/owo-printd"|"OwO Print.app/Contents/MacOS/owo-printd")
         zone="B2"
         ;;
     esac

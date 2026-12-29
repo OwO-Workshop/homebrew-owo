@@ -63,6 +63,18 @@ class ReleaseTests(unittest.TestCase):
             text = re.sub(r'^  sha256 .*$', f'  sha256 "{digest}"', rb.read_text(), flags=re.M)
             pins[rb] = re.sub(r'^  # shortcut: pending .*\n', '', text, flags=re.M)
         self.assertEqual(len(pins), 7)
+        self.assertEqual(
+            sorted(rb.relative_to(self.root).as_posix() for rb in pins),
+            [
+                "Casks/owo-buddy.rb",
+                "Casks/owo-macros.rb",
+                "Casks/owo-mux.rb",
+                "Casks/owo-print.rb",
+                "Casks/owo-speak.rb",
+                "Formula/owo-buddy.rb",
+                "Formula/owo-core.rb",
+            ],
+        )
         manifest = "".join(f"{hashlib.sha256(f.read_bytes()).hexdigest()}  {f.name}\n"
                            for f in self.out.iterdir())
         sums.write_text(manifest)
